@@ -122,7 +122,7 @@ if a and g:
     # Factura en MAYÚSCULAS
     comprueba(any("LÓPEZ GARCÍA" in v for v in valores), "detecta titular en mayúsculas (factura)")
     comprueba(any(v.startswith("CL MAYOR 12") for v in valores), "detecta dirección abreviada «CL MAYOR 12»")
-    comprueba(any(v.startswith("28013 MADRID") for v in valores), "detecta «código postal + población»")
+    comprueba(any("28013 MADRID" in v for v in valores), "detecta «código postal + población» (solo o en la dirección)")
     vacias = [v for v in valores if v.casefold() in {"es", "en", "el", "de", "la", "total", "importe"}
               or (len(v) <= 3 and v.isupper() and not any(c.isdigit() for c in v))]
     comprueba(not vacias, f"sin palabras sueltas sobredetectadas {vacias}")
@@ -132,6 +132,7 @@ if a and g:
     comprueba(g["residuales_pdf"] == [], f"PDF tachado sin restos {g['residuales_pdf']}")
     comprueba(g["residuales_texto"] == [], "texto sin restos")
     comprueba("45127839E" not in g["texto"] and "[DNI_1]" in g["texto"], "texto seudonimizado")
+    comprueba("28013" not in g["texto"] and "MAYOR 12" not in g["texto"], "dirección de la factura oculta en el texto")
     comprueba("es importante revisar" in g["texto"] and "En el periodo" in g["texto"],
               "no tacha palabras comunes («es», «En»)")
     st, pdf = peticion("GET", f"/api/descargar/{a['id']}/tachado.pdf", crudo=True)
