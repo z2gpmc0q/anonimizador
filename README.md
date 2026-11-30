@@ -2,7 +2,7 @@
 
 Herramienta web que corre en el NAS (Docker) para quitar los datos personales de un documento **antes** de enviarlo a un LLM externo (ChatGPT, Claude, Gemini…) y, si lo necesitas, **volver a poner los datos reales** en la respuesta del LLM.
 
-**Versión actual: v1.0.1.** Los cambios de cada versión están en [CHANGELOG.md](CHANGELOG.md) y en *Releases*. La versión instalada aparece en la cabecera de la app.
+**Versión actual: v1.1.0.** Los cambios de cada versión están en [CHANGELOG.md](CHANGELOG.md) y en *Releases*. La versión instalada aparece en la cabecera de la app.
 
 Todo el procesamiento es local: el documento no sale del NAS y el contenedor no hace ninguna conexión a Internet mientras funciona (los modelos van dentro de la imagen; GitHub la prueba en una red sin Internet antes de publicarla).
 
@@ -16,14 +16,14 @@ PDF / foto ──► OCR (si es escaneado) ──► detección ──► TÚ RE
 
 | Marcador | Qué es | Cómo |
 |---|---|---|
-| `PERSONA` | Nombres y apellidos | spaCy + GLiNER + tu lista «Ocultar siempre» |
+| `PERSONA` | Nombres y apellidos | spaCy + GLiNER (también en MAYÚSCULAS) + nombres tras «Titular:», «Cliente:», «Fdo.»… + tu lista «Ocultar siempre» |
 | `LUGAR` | Ciudades, países, lugares | Modelo de lenguaje |
 | `ORGANIZACION` | Empresas, organismos | Modelo de lenguaje (**desmarcado por defecto**) |
 | `DNI`, `NIE` | Documentos de identidad | Patrón + **letra de control verificada** |
 | `NSS` | Nº de la Seguridad Social | Patrón + dígitos de control verificados |
 | `IBAN`, `TARJETA` | Cuentas y tarjetas | Patrón + dígitos de control verificados |
 | `TELEFONO`, `EMAIL`, `IP` | Contacto | Patrones (teléfonos ES, AD, FR, GB, US) |
-| `DIRECCION`, `CP` | Domicilios | Patrones (ES, CA, EN); el CP solo con contexto («C.P.», «codi postal») |
+| `DIRECCION`, `CP` | Domicilios | Patrones (ES, CA, EN) con abreviaturas de factura (CL, AV, PZ…), piso/puerta, y «código postal + población» junto a una dirección |
 | `MATRICULA` | Matrículas españolas | Patrón |
 | `CUPS` | Código de suministro de luz y gas (identifica la vivienda) | Patrón + letras de control verificadas (python-stdnum) |
 | `CATASTRO` | Referencia catastral (IBI, escrituras) | Patrón + caracteres de control verificados (python-stdnum) |
@@ -83,7 +83,7 @@ En GitHub, en tu repositorio `anonimizador`:
 
 1. Abre **Docker** en UGOS → **Proyecto** → **Crear**, igual que con Immich o Paperless.
 2. Nombre: `anonimizador`.
-3. Pega el contenido de `docker-compose.yml` (ya apunta a la versión actual, `v1.0.1`) y cambia `ANON_PASSWORD` por una contraseña larga (12 caracteres o más, distinta a la del NAS). Guárdala en tu gestor de contraseñas.
+3. Pega el contenido de `docker-compose.yml` (ya apunta a la versión actual, `v1.1.0`) y cambia `ANON_PASSWORD` por una contraseña larga (12 caracteres o más, distinta a la del NAS). Guárdala en tu gestor de contraseñas.
 4. **Desplegar**. UGOS descarga la imagen y arranca el contenedor. Tras 1–2 minutos, mientras carga los modelos, su estado pasa a *healthy* (en ejecución).
 
 No hay que crear carpetas ni cambiar permisos: los datos van en un volumen de Docker que se crea solo, con los permisos correctos.
@@ -154,7 +154,7 @@ Lo único que hay en GitHub es el código y la imagen, públicos y sin datos tuy
 
 ## Mantenimiento
 
-- **Versiones**: el compose usa una versión fija (`…/anonimizador:v1.0.1`). El número sale del archivo `VERSION`; cuando cambia, GitHub crea la versión en **Releases** con sus cambios (también en `CHANGELOG.md`). Las reconstrucciones semanales actualizan la imagen de la misma versión con los parches de seguridad.
+- **Versiones**: el compose usa una versión fija (`…/anonimizador:v1.1.0`). El número sale del archivo `VERSION`; cuando cambia, GitHub crea la versión en **Releases** con sus cambios (también en `CHANGELOG.md`). Las reconstrucciones semanales actualizan la imagen de la misma versión con los parches de seguridad.
 - **Actualizar**: en la app Docker de UGOS, edita el proyecto `anonimizador`, cambia el número de versión en la línea `image:` y vuelve a desplegarlo. Al cambiar el número, UGOS descarga la imagen nueva sí o sí. Los datos y las listas se conservan.
 - **Volver atrás**: si una versión da problemas, pon el número anterior y despliega de nuevo.
 - **Sin Internet**: la app no hace conexiones salientes (GitHub lo prueba en una red sin salida). No uses `networks: internal: true` en el compose: esa red impide publicar el puerto 8010 y dejarías de poder abrir la web.
@@ -171,6 +171,8 @@ Lo único que hay en GitHub es el código y la imagen, públicos y sin datos tuy
 | «Fallo de OCR» | PDF dañado o con restricciones. Prueba a imprimirlo a PDF de nuevo. |
 | «El PDF está protegido con contraseña» | Quita la contraseña antes de subirlo. |
 | Se queda sin memoria | Sube `mem_limit` en el proyecto (tienes 24 GB de RAM). |
+| Se escapan datos | Añádelos a «Ocultar siempre» o selecciónalos en la revisión. Para que GLiNER detecte más, baja `GLINER_UMBRAL` (por defecto `0.45`; prueba `0.35`). |
+| Marca cosas que no son datos personales | Añádelas a «No ocultar nunca». Si son muchas y las marca GLiNER, sube `GLINER_UMBRAL` (por ejemplo `0.55`). |
 | El análisis tarda más que antes | GLiNER añade unos segundos por página. Si te sobra precisión y prefieres velocidad, pon `GLINER: "0"`. |
 | El primer análisis tarda más | Normal: está cargando los modelos. Si te molesta, sube `IDLE_SECONDS` (por ejemplo `3600`) o ponlo a `0` para no liberarlo nunca. |
 

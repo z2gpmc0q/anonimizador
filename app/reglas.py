@@ -112,11 +112,27 @@ PATRONES = {
             "via",
             r"\b(?:C/|Calle|Carrer|Avda\.?|Av\.|Avenida|Avinguda|Plaza|Pza\.?|Pl\.|Pla[çc]a|"
             r"Paseo|Passeig|Pg\.|Pº|Passatge|Ptge\.|Camino|Cam[ií]|Ctra\.?|Carretera|Ronda|"
-            r"Traves[ií]a|Travessera|Urb\.?|Urbanizaci[oó]n?|Urbanitzaci[oó]|Glorieta|Rambla)"
+            r"Traves[ií]a|Travessera|Urb\.?|Urbanizaci[oó]n?|Urbanitzaci[oó]|Glorieta|Rambla|"
+            # Abreviaturas de facturas, catastro y bancos: «CL MAYOR 12», «AV DIAGONAL 100»
+            r"(?-i:CL|CR|AV|PZ|PS|PJ|RD|TR|UR|CM|GV|BO)|Bº|Barrio|Barri|Pol\.?|Pol[ií]gono)"
             r"[ \t]+[^\n,;]{2,50}?"
             r"(?:,?[ \t]*(?:(?:n[ºo°]\.?|n[uú]m\.?)?[ \t]*\d{1,4}[A-Za-z]?\b|s/n))"
-            r"(?:,?[ \t]*\d{1,2}[ºª°]?[ \t]*[A-Za-z0-9]?[ªa]?\b)?",
+            r"(?:,?[ \t]*\d{1,2}[ºª°]?[ \t]*[A-Za-z0-9]?[ªa]?\b)?"
+            # Escalera, planta, puerta: «Esc. A, Pta 2», «Bajo Izda.», «Àtic 1a»
+            r"(?:[,\- \t]*(?:Esc(?:alera)?\.?|Planta|Piso|Pta\.?|Puerta|Porta|Bajo|Bj\.?|Pral\.?|"
+            r"Entlo\.?|Entresuelo|[ÀA]tico|[ÀA]tic|Dcha\.?|Izda\.?|Izq\.?)[ \t]*[0-9A-Za-zºª]{0,3}\b){0,3}",
             0.6,
+            None,
+        ),
+        (
+            # Código postal + población: «28013 MADRID», «08007 Barcelona», «17001 Girona»
+            "cp_poblacion",
+            r"\b(?:0[1-9]|[1-4]\d|5[0-2])\d{3}[ \t]+"
+            r"(?!(?:€|EUR|Euros?|EUROS?|kWh|KWH|Uds?\.?|Unidades|UNIDADES|Total|TOTAL)\b)"
+            r"(?-i:[A-ZÁÉÍÓÚÑÀÈÒÇ][A-Za-zÁÉÍÓÚÑÀÈÒÇáéíóúñàèòç'·.-]+"
+            r"(?:[ \t]+(?:de|del|la|les|el|i|y|DE|DEL|LA|LES|EL|I|Y)?[ \t]*[A-ZÁÉÍÓÚÑÀÈÒÇ][A-Za-zÁÉÍÓÚÑÀÈÒÇáéíóúñàèòç'·.-]+){0,3})"
+            ,
+            0.35,
             None,
         ),
         (
@@ -129,6 +145,7 @@ PATRONES = {
             re.MULTILINE,
         ),
     ],
+    # «28013 MADRID», «08007 Barcelona»: código postal + población (solo con contexto de dirección)
     # CUPS de luz/gas: ES + 16 dígitos + 2 letras de control (+ 2 opcionales de frontera)
     "ES_CUPS": [
         ("cups", r"\bES ?\d{4} ?\d{4} ?\d{4} ?\d{4} ?[A-Z]{2}(?: ?\d[A-Z])?\b", 0.5, re.MULTILINE),
@@ -167,6 +184,8 @@ CONTEXTO = {
     "ES_NSS": ["seguridad", "seguretat", "social", "nss", "afiliación", "afiliacion", "afiliació", "naf"],
     "ES_MATRICULA": ["matrícula", "matricula", "vehículo", "vehiculo", "vehicle", "plate"],
     "ES_CP": ["cp", "c.p", "postal", "código", "codigo", "codi", "zip"],
+    "ES_DIRECCION": ["domicilio", "dirección", "direccion", "adreça", "domicili", "calle", "carrer", "c/", "cl",
+                     "localidad", "población", "poblacion", "municipio", "municipi", "provincia", "postal", "address"],
     "FECHA": ["nacimiento", "nacido", "nacida", "naixement", "nascut", "nascuda", "birth", "born", "dob"],
     "PHONE_NUMBER": ["teléfono", "telefono", "telèfon", "telefon", "tlf", "tel", "móvil", "movil", "mòbil",
                      "phone", "mobile", "fax"],
@@ -217,3 +236,93 @@ _SOLO_TRATAMIENTO = {"d", "dª", "dña", "dn", "don", "doña", "sr", "sra", "srt
 
 def es_solo_tratamiento(valor: str) -> bool:
     return valor.strip().rstrip(".").casefold() in _SOLO_TRATAMIENTO
+
+
+# ---------------------------------------------------------------------------
+# Limpieza de valores detectados (evita tachar «es», «en», «ES», «Total»…)
+# ---------------------------------------------------------------------------
+# Palabras funcionales y de formulario en español, catalán e inglés
+PALABRAS_VACIAS = set("""
+a al ante bajo con contra de del desde durante e el ella ellas ellos en entre es esta este esto hacia hasta la las le
+les lo los me mi mis nos o os para pero por que se segun según si sin sobre su sus te tras tu un una uno unos unas y ya
+amb als dels els i na per pel pels uns unes al-la és
+an and as at by for from in is it of on or the to with
+sr sra srta d dª dña don doña en. na.
+total importe subtotal base iva irpf factura recibo cliente titular fecha página pagina nº num número numero
+ref referencia concepto cantidad precio euros eur nif cif dni nie cp tel telf fax email
+""".split())
+# Al principio de un nombre o lugar sobran: «En Barcelona», «de Madrid», «a la Generalitat»
+_RE_FUNCIONAL_INICIAL = re.compile(
+    r"^(?:(?:en|a|al|de|del|desde|para|por|hacia|y|e|i|la|el|los|las|lo|amb|per|a la|de la|in|at|of|the)\s+)+",
+    re.IGNORECASE,
+)
+TIPOS_TEXTO = {"PERSON", "LOCATION", "ORGANIZATION", "DATO"}
+
+
+def limpia_valor(valor: str, tipo: str) -> str | None:
+    """Normaliza un valor detectado; None si no debe anonimizarse."""
+    valor = " ".join(valor.split()).strip(" .,;:()[]\"'«»-")
+    if tipo == "PERSON":
+        valor = quita_tratamiento(valor)
+        if es_solo_tratamiento(valor):
+            return None
+    if tipo in TIPOS_TEXTO:
+        valor = _RE_FUNCIONAL_INICIAL.sub("", valor).strip(" .,;:")
+        letras = sum(c.isalpha() for c in valor)
+        palabras = [p.casefold().strip(".,") for p in valor.split()]
+        if letras < 3 or all(p in PALABRAS_VACIAS for p in palabras):
+            return None
+        if len(palabras) == 1 and valor.isupper() and len(valor) <= 3:   # «ES», «CL», «NIF»
+            return None
+    elif len(valor) < 3:
+        return None
+    return valor or None
+
+
+# ---------------------------------------------------------------------------
+# Texto en MAYÚSCULAS: copia en formato normal para que los modelos lo entiendan
+# ---------------------------------------------------------------------------
+_CONECTORES = {"de", "del", "la", "las", "los", "el", "y", "i", "e", "en", "a", "al"}
+
+
+def normaliza_mayusculas(texto: str) -> str:
+    """Pasa a «Formato Nombre» las líneas casi todo en mayúsculas, conservando la
+    longitud exacta para que las posiciones coincidan con el original."""
+    salida = []
+    for linea in texto.split("\n"):
+        letras = [c for c in linea if c.isalpha()]
+        if len(letras) >= 4 and sum(c.isupper() for c in letras) / len(letras) > 0.8:
+            nueva = re.sub(
+                r"[^\W\d_]+",
+                lambda m: m.group(0).lower() if m.group(0).lower() in _CONECTORES
+                else m.group(0)[0] + m.group(0)[1:].lower(),
+                linea,
+            )
+            salida.append(nueva if len(nueva) == len(linea) else linea)
+        else:
+            salida.append(linea)
+    return "\n".join(salida)
+
+
+# ---------------------------------------------------------------------------
+# Nombres detrás de una etiqueta: «Titular: MARÍA LÓPEZ», «Fdo.: Jordi Puig»
+# ---------------------------------------------------------------------------
+_PALABRA_NOMBRE = r"(?!(?:DNI|NIF|NIE|CIF|NSS|CALLE|CL|AV|AVDA|C/|CON|AND)\b)[A-ZÁÉÍÓÚÜÑÇÀÈÒÏ][A-Za-zÁÉÍÓÚÜÑÇÀÈÒÏáéíóúüñçàèòï'·-]+"
+_RE_ETIQUETA_PERSONA = re.compile(
+    r"(?:^|[\s(])(?:titular|nombre(?:\s+y\s+apellidos)?|apellidos\s+y\s+nombre|nom(?:\s+i\s+cognoms)?|cliente?|"
+    r"arrendador[a]?|arrendatari[oa]|propietari[oa]|inquilin[oa]|comprador[a]?|vendedor[a]?|paciente?|"
+    r"asegurad[oa]|tomador[a]?|beneficiari[oa]|firmado|fdo\.?|signat|interesad[oa]|solicitante|"
+    r"pagador[a]?|deudor[a]?|acreedor[a]?|name|customer|holder|patient)\s*[:.]?[ \t]*"
+    rf"(?P<v>{_PALABRA_NOMBRE}(?:[ \t]+(?:(?:de|del|la|las|los|y|i|DE|DEL|LA|Y|I)[ \t]+)?{_PALABRA_NOMBRE}){{1,4}})",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
+def personas_por_etiqueta(texto: str) -> list[str]:
+    out = []
+    for m in _RE_ETIQUETA_PERSONA.finditer(texto):
+        v = m.group("v")
+        # IGNORECASE afecta a la mayúscula inicial: exigirla aquí
+        if all(p[0].isupper() for p in v.split() if p.casefold() not in _CONECTORES):
+            out.append(v)
+    return out

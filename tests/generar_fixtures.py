@@ -26,6 +26,15 @@ PAGINAS = {
         "Seguro de hogar, nº de póliza POL2024-0098765.",
         "Firmado: Laura Martínez Soto.",
     ],
+    "factura": [
+        "FACTURA DE SUMINISTRO ELÉCTRICO",
+        "",
+        "TITULAR: MARÍA LÓPEZ GARCÍA",
+        "DIRECCIÓN DE SUMINISTRO: CL MAYOR 12 2 B",
+        "28013 MADRID",
+        "En el periodo facturado es importante revisar el consumo.",
+        "IMPORTE TOTAL: 54,30 EUROS",
+    ],
     "ca": [
         "CONTRACTE DE PRESTACIÓ DE SERVEIS",
         "",

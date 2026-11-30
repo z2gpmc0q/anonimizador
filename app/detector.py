@@ -37,7 +37,7 @@ TIPOS_NER = {"PERSON", "LOCATION", "ORGANIZATION"}
 # Segundo detector: GLiNER multilingüe especializado en datos personales (Apache-2.0)
 GLINER_ACTIVO = os.environ.get("GLINER", "1") != "0"
 GLINER_MODELO = "urchade/gliner_multi_pii-v1"
-GLINER_UMBRAL = float(os.environ.get("GLINER_UMBRAL", "0.5"))
+GLINER_UMBRAL = float(os.environ.get("GLINER_UMBRAL", "0.45"))
 GLINER_HILOS = int(os.environ.get("GLINER_HILOS", "2"))
 # Etiqueta que se le pide a GLiNER -> tipo interno
 GLINER_ETIQUETAS = {
@@ -217,7 +217,7 @@ class Detector:
         etiquetas = list(GLINER_ETIQUETAS)
         for ini, fin in _trozos(texto):
             for e in modelo.predict_entities(texto[ini:fin], etiquetas, threshold=GLINER_UMBRAL):
-                yield texto[ini + e["start"]:ini + e["end"]], GLINER_ETIQUETAS[e["label"]], float(e["score"])
+                yield ini + e["start"], ini + e["end"], GLINER_ETIQUETAS[e["label"]], float(e["score"])
 
     def _vigila_inactividad(self) -> None:
         while True:
@@ -245,10 +245,11 @@ class Detector:
         agrupado: dict[str, dict] = {}
 
         def _anota(valor: str, tipo: str, score: float, origen: str):
-            valor = " ".join(valor.split()).strip(" .,;:()[]\"'")
-            if tipo == "PERSON":
-                valor = reglas.quita_tratamiento(valor)
-                if reglas.es_solo_tratamiento(valor):
+            if origen == "lista":   # lo que escribe el usuario se respeta tal cual
+                valor = " ".join(valor.split())
+            else:
+                valor = reglas.limpia_valor(valor, tipo)
+                if not valor:
                     return
             clave = normaliza(valor)
             if clave in permitidos or _es_basura(valor, tipo):
@@ -266,11 +267,21 @@ class Detector:
                     continue
                 lang = idioma if idioma in IDIOMAS else self.idioma_de(texto)
                 idiomas.append(lang)
-                for r in self._motor(lang).analyze(text=texto, language=lang, score_threshold=UMBRAL):
-                    _anota(texto[r.start:r.end], r.entity_type, r.score, "auto")
-                if GLINER_ACTIVO:
-                    for valor, tipo, score in self._analiza_gliner(texto):
-                        _anota(valor, tipo, score, "gliner")
+                # Los modelos fallan con texto en MAYÚSCULAS: se analiza también una copia
+                # con esas líneas en formato normal (misma longitud) y se toma el texto original.
+                variantes = [texto]
+                normal = reglas.normaliza_mayusculas(texto)
+                if normal != texto:
+                    variantes.append(normal)
+                for variante in variantes:
+                    for r in self._motor(lang).analyze(text=variante, language=lang, score_threshold=UMBRAL):
+                        _anota(texto[r.start:r.end], r.entity_type, r.score, "auto")
+                    if GLINER_ACTIVO:
+                        for ini, fin, tipo, score in self._analiza_gliner(variante):
+                            _anota(texto[ini:fin], tipo, score, "gliner")
+                # Nombres detrás de una etiqueta: «Titular: MARÍA LÓPEZ», «Fdo.: Jordi Puig»
+                for valor in reglas.personas_por_etiqueta(texto):
+                    _anota(valor, "PERSON", 0.8, "auto")
             self._ultimo_uso = time.monotonic()
 
         fijos = _lee_lista(self._dir_config / "terminos.txt")

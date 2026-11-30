@@ -95,6 +95,35 @@ def test_quita_tratamiento():
     assert not reglas.es_solo_tratamiento("Dolores")
 
 
+def test_limpia_valor_evita_sobredeteccion():
+    lv = reglas.limpia_valor
+    assert lv("ES", "LOCATION") is None and lv("En", "PERSON") is None and lv("es", "DATO") is None
+    assert lv("Total", "ORGANIZATION") is None and lv("Al", "PERSON") is None
+    assert lv("En Barcelona", "LOCATION") == "Barcelona"
+    assert lv("de Madrid", "LOCATION") == "Madrid"
+    assert lv("la Generalitat", "ORGANIZATION") == "Generalitat"
+    assert lv("D. Jordi Puig", "PERSON") == "Jordi Puig"
+    assert lv("Ana", "PERSON") == "Ana"
+    assert lv("12345678Z", "ES_DNI") == "12345678Z"
+
+
+def test_mayusculas_y_nombres_por_etiqueta():
+    t = "TITULAR: MARÍA LÓPEZ DE LA FUENTE\nImporte total 12,00"
+    n = reglas.normaliza_mayusculas(t)
+    assert n.startswith("Titular: María López de la Fuente") and len(n) == len(t)
+    assert n.split("\n")[1] == "Importe total 12,00"          # líneas normales intactas
+    p = reglas.personas_por_etiqueta("TITULAR: MARÍA LÓPEZ GARCÍA\nCliente: Jordi Puig Ferrer, DNI 1\n"
+                                     "Fdo.: Laura Martínez\nel cliente debe pagar a tiempo")
+    assert p == ["MARÍA LÓPEZ GARCÍA", "Jordi Puig Ferrer", "Laura Martínez"], p
+
+
+def test_direcciones_de_factura():
+    d = _busca("ES_DIRECCION", "Dirección: CL MAYOR 12 2 B\n28013 MADRID\nMide 30 cm de ancho 12\n"
+                               "C/ Pez 3, Esc. A, Pta 2\nImporte 12000 Euros")
+    assert "CL MAYOR 12 2 B" in d and "28013 MADRID" in d and "C/ Pez 3, Esc. A, Pta 2" in d, d
+    assert not any("cm" in x or "Euros" in x for x in d), d
+
+
 def test_tipo_desde():
     assert reglas.tipo_desde("PERSONA") == "PERSON"
     assert reglas.tipo_desde("person") == "PERSON"

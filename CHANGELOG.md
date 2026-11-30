@@ -1,5 +1,15 @@
 # Versiones
 
+## v1.1.0 — 30/11/2026
+
+Mejor detección en facturas y contratos, y menos falsos positivos.
+
+- **Ya no tacha palabras sueltas** como «es», «en», «ES» o «Total»: se descartan palabras funcionales (es/ca/en) y valores de menos de 3 letras, y se quitan preposiciones al inicio («En Barcelona» → «Barcelona»).
+- **Nombres en MAYÚSCULAS:** los modelos analizan también una copia de esas líneas en formato normal.
+- **Nombres tras una etiqueta:** Titular, Cliente, Arrendador/a, Arrendatario/a, Paciente, Tomador, Asegurado, Fdo., Nombre y apellidos…
+- **Direcciones de factura:** abreviaturas CL, AV, PZ, PS, CR…, escalera/planta/puerta/bajo/ático, y la línea «código postal + población» (con contexto de dirección).
+- GLiNER algo más sensible (umbral 0,45; ajustable con `GLINER_UMBRAL`).
+
 ## v1.0.1 — 27/11/2026
 
 - La app muestra su número de versión en la cabecera (y en `/salud`), para comprobar qué versión hay instalada.

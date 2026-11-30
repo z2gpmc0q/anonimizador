@@ -119,12 +119,21 @@ if a and g:
     comprueba(any(v.startswith("Carrer de Balmes") for v in valores), "detecta dirección (ca)")
     comprueba(any("Baker Street" in v for v in valores), "detecta dirección (en)")
     comprueba(valores.get("Pere Soler Bosch", {}).get("origen") == "lista", "aplica la lista 'siempre anonimizar'")
+    # Factura en MAYÚSCULAS
+    comprueba(any("LÓPEZ GARCÍA" in v for v in valores), "detecta titular en mayúsculas (factura)")
+    comprueba(any(v.startswith("CL MAYOR 12") for v in valores), "detecta dirección abreviada «CL MAYOR 12»")
+    comprueba(any(v.startswith("28013 MADRID") for v in valores), "detecta «código postal + población»")
+    vacias = [v for v in valores if v.casefold() in {"es", "en", "el", "de", "la", "total", "importe"}
+              or (len(v) <= 3 and v.isupper() and not any(c.isdigit() for c in v))]
+    comprueba(not vacias, f"sin palabras sueltas sobredetectadas {vacias}")
     con_tratamiento = [v for v, e in valores.items() if e["tipo"] == "PERSON" and v.split()[0].rstrip(".") in
                        {"D", "Dña", "Mr", "Mrs", "Sr", "Sra"}]
     comprueba(not con_tratamiento, f"nombres sin tratamiento (una persona = un marcador) {con_tratamiento}")
     comprueba(g["residuales_pdf"] == [], f"PDF tachado sin restos {g['residuales_pdf']}")
     comprueba(g["residuales_texto"] == [], "texto sin restos")
     comprueba("45127839E" not in g["texto"] and "[DNI_1]" in g["texto"], "texto seudonimizado")
+    comprueba("es importante revisar" in g["texto"] and "En el periodo" in g["texto"],
+              "no tacha palabras comunes («es», «En»)")
     st, pdf = peticion("GET", f"/api/descargar/{a['id']}/tachado.pdf", crudo=True)
     comprueba(st == 200 and pdf[:4] == b"%PDF", "descarga del PDF tachado")
     comprueba(b"Laura" not in pdf and b"45127839" not in pdf, "PDF tachado sin datos ni metadatos en claro")
