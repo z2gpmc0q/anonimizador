@@ -12,6 +12,7 @@ services:
       MAX_MB: "50"
       IDLE_SECONDS: "900"        # libera los modelos tras 15 min sin uso (0 = nunca)
       GLINER: "1"                # segundo detector de datos personales (0 = desactivado)
+      GLINER_HILOS: "4"          # hilos de GLiNER; igual que cpus (abajo)
     ports:
       - "8010:8010"              # 8000 = Paperless, 2283 = Immich. NO abrir en el router.
     volumes:
@@ -26,7 +27,7 @@ services:
       - no-new-privileges:true
     pids_limit: 256
     mem_limit: 5g                # techo; en reposo usa mucho menos (modelos bajo demanda)
-    cpus: 2.0
+    cpus: 4.0                    # 4 de los 8 hilos del i3-1315U; con 2, un documento largo superaba los 5 min y Firefox cortaba
     logging:
       driver: json-file
       options: { max-size: "5m", max-file: "2" }
