@@ -1,5 +1,13 @@
 # Versiones
 
+## v1.1.1 — 02/12/2026
+
+Compilación reproducible. **Sin cambios de funcionamiento**: instala exactamente las mismas versiones que la v1.1.0.
+
+- `constraints.txt` fija la versión exacta de los 93 paquetes de Python (directos y transitivos).
+- El Dockerfile fija torch (`2.15.0+cpu`), los modelos de spaCy (`3.8.0`) y la revisión del modelo GLiNER; la app carga GLiNER con esa misma revisión.
+- Imagen base con Debian explícito (`python:3.12-slim-trixie`) y comprobación `pip check` al construir.
+
 ## v1.1.0 — 30/11/2026
 
 Mejor detección en facturas y contratos, y menos falsos positivos.
