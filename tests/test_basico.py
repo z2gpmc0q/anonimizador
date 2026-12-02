@@ -182,6 +182,45 @@ def test_no_toca_palabras_parciales():
     assert seudo.aplica("Ana y Anabel", mapa) == "[PERSONA_1] y Anabel"
 
 
+POLIZA = """4 . 11 ASISTENCIA EN EL HOGAR A. Definiciones A.1. Asegurado. Las definiciones aplicables.
+ROBO A. Robo A.1. Robo y daños por robo. D. Duración El seguro se estipula por un período; la duración es anual.
+E. Formas de seguro y otras formas. E. Ámbito temporal y territorial: el ámbito es España. E. Solicitud Todos los servicios. Tras la solicitud, con confidencialidad.
+el cónyuge, ascendientes o descendientes del Asegurado, un abogado. El Asegurador pagará.
+B.6. Hotel, Restaurante, Lavandería. Daños en conducciones privativas. - Televisores y vídeos.
+SITUACIÓN DE LA VIVIENDA: la vivienda asegurada y su situación. Sustitución de cerraduras; la sustitución.
+Tapicería y la tapicería. El seguro de hotel y restaurante. Televisor y televisores.
+Tomador: Pilar Vega Ruiz, calle Mayor 3, Madrid. Atención: Sr. Guerra. Actos de guerra.
+Firmado en Barcelona por Juan García López."""
+
+
+def _limpio_y_comun(valor, tipo="PERSON"):
+    v = reglas.limpia_valor(valor, tipo)
+    return v is None or reglas.parece_nombre_comun(v, reglas.palabras_en_minuscula(POLIZA))
+
+
+def test_descarta_titulos_funciones_y_palabras_comunes():
+    for falso in ["A. Definiciones", "A. Robo", "Duración El", "E. Formas", "E. Ámbito", "E. Solicitud Todos",
+                  "el Asegurado", "El Asegurador", "abogado", "ascendientes o descendientes",
+                  "E. Confidencialidad El Asegurador"]:
+        assert _limpio_y_comun(falso), falso
+    for falso in ["Restaurante", "privativas", "Televisores", "SITUACIÓN DE LA VIVIENDA", "Sustitución", "Tapicería"]:
+        assert _limpio_y_comun(falso, "LOCATION"), falso
+
+
+def test_conserva_nombres_y_lugares_reales():
+    for real in ["Pilar Vega Ruiz", "Juan García López", "J. García", "Pilar"]:
+        assert not _limpio_y_comun(real), real
+    for real in ["Madrid", "Barcelona"]:
+        assert not _limpio_y_comun(real, "LOCATION"), real
+    # Sin tratamiento, «Guerra» suelto se confundiría con «actos de guerra»; está en NOMBRES_AMBIGUOS
+    assert not _limpio_y_comun("Guerra")
+
+
+def test_quita_funcionales_al_final():
+    assert reglas.limpia_valor("Duración El", "PERSON") == "Duración"
+    assert reglas.limpia_valor("Ana Ruiz y", "PERSON") == "Ana Ruiz"
+
+
 if __name__ == "__main__":
     for nombre, f in list(globals().items()):
         if nombre.startswith("test_"):

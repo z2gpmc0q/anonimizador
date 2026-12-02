@@ -1,5 +1,15 @@
 # Versiones
 
+## v1.2.0 — 03/12/2026
+
+Muchos menos falsos positivos en documentos largos (pólizas, contratos, condiciones generales).
+
+- **Títulos de apartado** ya no se toman por personas: «A. Definiciones», «E. Formas», «Duración El».
+- **Funciones y roles** ya no son personas: «el Asegurado», «El Asegurador», «Tomador», «abogado», «cónyuge», «ascendientes o descendientes»… (lista `ROLES`, es/ca/en).
+- **Palabras comunes con mayúscula** (inicio de línea o de lista) ya no son lugares: «Restaurante», «Tapicería», «SITUACIÓN DE LA VIVIENDA». Criterio: un nombre o lugar detectado por los modelos se descarta si todas sus palabras aparecen **en minúscula en otra parte del documento** o son funciones; los nombres propios nunca se escriben en minúscula.
+- No se descarta nunca lo que viene de tus listas, lo que sigue a una etiqueta («Titular: …») o lleva tratamiento («Sr. …»), ni los nombres que también son palabras comunes («Pilar», «Dolores», «Guerra», «Prado»…, lista `NOMBRES_AMBIGUOS`).
+- Se quitan palabras funcionales al final («Ana Ruiz y» → «Ana Ruiz»).
+
 ## v1.1.1 — 02/12/2026
 
 Compilación reproducible. **Sin cambios de funcionamiento**: instala exactamente las mismas versiones que la v1.1.0.
