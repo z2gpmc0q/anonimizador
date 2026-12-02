@@ -256,6 +256,12 @@ _RE_FUNCIONAL_INICIAL = re.compile(
     r"^(?:(?:en|a|al|de|del|desde|para|por|hacia|y|e|i|la|el|los|las|lo|amb|per|a la|de la|in|at|of|the)\s+)+",
     re.IGNORECASE,
 )
+# Al final sobran: «Duración El», «Solicitud Todos»
+_RE_FUNCIONAL_FINAL = re.compile(
+    r"(?:\s+(?:el|la|los|las|lo|un|una|y|e|o|u|de|del|en|a|al|que|se|su|sus|todo|toda|todos|todas|cada|"
+    r"i|els|les|amb|per|the|and|of|all))+$",
+    re.IGNORECASE,
+)
 TIPOS_TEXTO = {"PERSON", "LOCATION", "ORGANIZATION", "DATO"}
 
 
@@ -268,6 +274,7 @@ def limpia_valor(valor: str, tipo: str) -> str | None:
             return None
     if tipo in TIPOS_TEXTO:
         valor = _RE_FUNCIONAL_INICIAL.sub("", valor).strip(" .,;:")
+        valor = _RE_FUNCIONAL_FINAL.sub("", valor).strip(" .,;:")
         letras = sum(c.isalpha() for c in valor)
         palabras = [p.casefold().strip(".,") for p in valor.split()]
         if letras < 3 or all(p in PALABRAS_VACIAS for p in palabras):
@@ -326,3 +333,73 @@ def personas_por_etiqueta(texto: str) -> list[str]:
         if all(p[0].isupper() for p in v.split() if p.casefold() not in _CONECTORES):
             out.append(v)
     return out
+
+
+# ---------------------------------------------------------------------------
+# Falsos nombres y lugares: títulos de apartado, funciones y palabras comunes
+# («A. Definiciones», «el Asegurado», «abogado», «Restaurante», «SITUACIÓN DE LA VIVIENDA»)
+# ---------------------------------------------------------------------------
+# Funciones y roles: en contratos, pólizas y facturas aparecen con mayúscula, pero no son personas
+ROLES = set("""
+asegurado asegurada asegurados aseguradas asegurador aseguradora aseguradores aseguradoras tomador tomadora
+tomadores beneficiario beneficiaria beneficiarios beneficiarias titular titulares cliente clientes usuario usuaria
+usuarios abogado abogada abogados perito perita peritos mediador mediadora agente agentes corredor corredora
+arrendador arrendadora arrendatario arrendataria propietario propietaria propietarios inquilino inquilina
+inquilinos comprador compradora vendedor vendedora interesado interesada solicitante solicitantes deudor deudora
+acreedor acreedora paciente pacientes médico médica facultativo trabajador trabajadora empleado empleada
+defensor defensora prestador prestadora proveedor proveedora reclamante perjudicado perjudicada tercero terceros
+cónyuge conyuge pareja hijo hija hijos hijas padre madre padres familiar familiares ascendiente ascendientes
+descendiente descendientes heredero heredera herederos representante representantes entidad compañía compania
+empresa sociedad contratante contratista firmante declarante
+assegurat assegurada asseguradora prenedor prenedora beneficiari beneficiària advocat advocada client clienta
+usuari usuària propietari propietària llogater llogatera arrendatari arrendatària venedor venedora pacient
+treballador treballadora
+insured insurer policyholder beneficiary lawyer attorney client customer tenant landlord owner buyer seller
+patient employee employer spouse
+""".split())
+
+# Nombres de pila y apellidos que también son palabras comunes: nunca se descartan por ser comunes
+NOMBRES_AMBIGUOS = set("""
+pilar dolores luz paz mar rosa rosario rocío rocio victoria esperanza consuelo amparo soledad nieves concepción
+concepcion asunción asuncion ángeles angeles mercedes aurora blanca clara flor gracia salud sol alba estrella
+reyes cruz carmen remedios socorro milagros caridad fe inmaculada purificación purificacion visitación
+león leon rey prado castillo iglesias molina herrero pastor guerra flores campos vega rubio moreno blanco delgado
+cano calvo rico bravo caballero santos cuesta sierra montes cabello navarro marín marin serrano ramos peña pena
+cortés cortes nieto lozano crespo duque merino soler vidal mata palacios carrasco cruz cordero rojo pardo romero
+""".split())
+
+_RE_MARCADOR_APARTADO = re.compile(r"^(?:[A-Z]|\d{1,3})(?:\.\d{1,3})*\.$")   # «A.», «4.», «A.1.»
+
+
+def palabras_en_minuscula(texto: str) -> set[str]:
+    """Palabras que aparecen escritas en minúscula en el documento: no son nombres propios."""
+    return {p for p in re.findall(r"[^\W\d_]+", texto) if p.islower()}
+
+
+def _variantes(p: str) -> set[str]:
+    v = {p, p + "s", p + "es"}
+    if p.endswith("es"):
+        v.add(p[:-2])
+    if p.endswith("s"):
+        v.add(p[:-1])
+    return v
+
+
+def parece_nombre_comun(valor: str, minusculas: set[str]) -> bool:
+    """True si un nombre o lugar detectado por los modelos es en realidad un título, una función o una
+    palabra común. Se usa solo con lo detectado por spaCy y GLiNER (no con listas ni etiquetas)."""
+    tokens = valor.split()
+    if tokens and _RE_MARCADOR_APARTADO.match(tokens[0]):   # «A. Definiciones» -> «Definiciones»
+        tokens = tokens[1:]
+    palabras = [p for t in tokens for p in re.findall(r"[^\W\d_]+", t)]
+    contenido = [p for p in palabras if len(p) > 1 and p.casefold() not in PALABRAS_VACIAS]
+    if not contenido:
+        return True
+    if all(p.islower() for p in contenido):                 # «abogado», «ascendientes o descendientes»
+        return True
+    if len(contenido) == 1 and contenido[0].casefold() in NOMBRES_AMBIGUOS:
+        return False
+    def comun(p: str) -> bool:
+        k = p.casefold()
+        return k in ROLES or bool(_variantes(k) & minusculas)
+    return all(comun(p) for p in contenido)

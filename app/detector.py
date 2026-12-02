@@ -248,6 +248,9 @@ class Detector:
         agrupado: dict[str, dict] = {}
 
         def _anota(valor: str, tipo: str, score: float, origen: str):
+            # Con tratamiento («Sr. Guerra») o tras una etiqueta («Titular: Pilar Vega») es una persona seguro
+            bruto = " ".join(valor.split()).strip(" .,;:()[]\"'«»-")
+            seguro = origen in ("lista", "etiqueta") or (tipo == "PERSON" and reglas.quita_tratamiento(bruto) != bruto)
             if origen == "lista":   # lo que escribe el usuario se respeta tal cual
                 valor = " ".join(valor.split())
             else:
@@ -261,7 +264,10 @@ class Detector:
             if e is not None and e["tipo"] in reglas.VALIDADORES and origen == "gliner":
                 return  # un DNI/NIE/NSS validado por su dígito de control manda
             if e is None or score > e["score"]:
-                agrupado[clave] = {"valor": valor, "tipo": tipo, "score": round(score, 2), "origen": origen}
+                agrupado[clave] = {"valor": valor, "tipo": tipo, "score": round(score, 2), "origen": origen,
+                                   "_seguro": seguro or bool(e and e["_seguro"])}
+            elif seguro:
+                e["_seguro"] = True
 
         idiomas: list[str] = []
         with self._lock:
@@ -284,7 +290,7 @@ class Detector:
                             _anota(texto[ini:fin], tipo, score, "gliner")
                 # Nombres detrás de una etiqueta: «Titular: MARÍA LÓPEZ», «Fdo.: Jordi Puig»
                 for valor in reglas.personas_por_etiqueta(texto):
-                    _anota(valor, "PERSON", 0.8, "auto")
+                    _anota(valor, "PERSON", 0.8, "etiqueta")
             self._ultimo_uso = time.monotonic()
 
         fijos = _lee_lista(self._dir_config / "terminos.txt")
@@ -293,8 +299,15 @@ class Detector:
         for valor, tipo in fijos:
             _anota(valor, tipo, 1.0, "lista")
 
+        # Títulos, funciones y palabras comunes que los modelos toman por nombres o lugares
+        minusculas = reglas.palabras_en_minuscula(texto_total)
+        descartados = 0
         entidades = []
         for i, e in enumerate(sorted(agrupado.values(), key=lambda e: (e["tipo"], e["valor"].casefold()))):
+            seguro = e.pop("_seguro")
+            if e["tipo"] in ("PERSON", "LOCATION") and not seguro and reglas.parece_nombre_comun(e["valor"], minusculas):
+                descartados += 1
+                continue
             n = cuenta(texto_total, e["valor"])
             if n == 0:
                 continue
@@ -305,4 +318,6 @@ class Detector:
                 "apariciones": n,
                 "marcado": e["tipo"] not in reglas.DESMARCADOS_POR_DEFECTO,
             })
+        if descartados:
+            log.info("Descartados %d nombres o lugares que son títulos, funciones o palabras comunes", descartados)
         return entidades, idiomas
