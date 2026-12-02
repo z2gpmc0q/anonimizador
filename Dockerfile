@@ -1,4 +1,6 @@
-FROM python:3.12-slim
+# Debian 13 (trixie) explícito: un cambio de Debian no entra sin querer.
+# Sin fijar el digest: la reconstrucción semanal recoge los parches de seguridad de la base.
+FROM python:3.12-slim-trixie
 
 LABEL org.opencontainers.image.title="anonimizador" \
       org.opencontainers.image.description="Anonimizador local de documentos (es/ca/en) previo a enviar a un LLM"
@@ -19,15 +21,21 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /srv
-COPY requirements.txt .
+COPY requirements.txt constraints.txt ./
+# Versiones fijas (compilación reproducible): constraints.txt fija todos los paquetes de Python;
+# aquí se fijan torch, los modelos de spaCy y la revisión del modelo GLiNER.
+ARG TORCH_VERSION=2.15.0+cpu
+ARG SPACY_MODELOS="es_core_news_lg-3.8.0 ca_core_news_md-3.8.0 en_core_web_md-3.8.0"
+ARG GLINER_REVISION=1fcf13e85f4eef5394e1fcd406cf2ca9ea82351d
+# La app carga GLiNER con esta misma revisión (sin conexión, desde la imagen)
+ENV GLINER_REVISION=${GLINER_REVISION}
 # Los modelos (spaCy es/ca/en y GLiNER) se descargan AHORA, al construir; en ejecución no se conecta a nada
 # PyTorch solo CPU (mucho más ligero que la versión con CUDA) para GLiNER
-RUN pip install --index-url https://download.pytorch.org/whl/cpu torch \
- && pip install -r requirements.txt \
- && python -m spacy download es_core_news_lg \
- && python -m spacy download ca_core_news_md \
- && python -m spacy download en_core_web_md \
- && python -c "from gliner import GLiNER; GLiNER.from_pretrained('urchade/gliner_multi_pii-v1')" \
+RUN pip install --index-url https://download.pytorch.org/whl/cpu -c constraints.txt "torch==${TORCH_VERSION}" \
+ && pip install -r requirements.txt -c constraints.txt \
+ && for m in ${SPACY_MODELOS}; do python -m spacy download "$m" --direct || exit 1; done \
+ && python -c "import os; from gliner import GLiNER; GLiNER.from_pretrained('urchade/gliner_multi_pii-v1', revision=os.environ['GLINER_REVISION'])" \
+ && pip check \
  && chmod -R a+rX /srv/hf
 
 # En ejecución, nada de descargas: todo debe estar ya en la imagen

@@ -128,7 +128,10 @@ def _carga_gliner():
     from gliner import GLiNER
 
     torch.set_num_threads(GLINER_HILOS)
-    modelo = GLiNER.from_pretrained(GLINER_MODELO, local_files_only=True)
+    # Misma revisión que se descargó al construir la imagen (variable GLINER_REVISION del Dockerfile)
+    modelo = GLiNER.from_pretrained(
+        GLINER_MODELO, revision=os.environ.get("GLINER_REVISION") or None, local_files_only=True
+    )
     modelo.eval()
     return modelo
 
