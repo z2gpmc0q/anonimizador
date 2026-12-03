@@ -1,5 +1,13 @@
 # Versiones
 
+## v1.2.1 — 03/12/2026
+
+- **Página de acceso propia** en lugar de la ventana del navegador, con la casilla **«Recordarme en este dispositivo»** (30 días, `SESSION_DAYS`). Sin marcarla, la sesión dura hasta cerrar el navegador (máximo 12 h).
+- Botón **Salir**.
+- Sesión con cookie firmada (HMAC-SHA256, `HttpOnly`, `SameSite=Strict`). La clave de firma depende de un secreto aleatorio guardado en el volumen y de `ANON_PASSWORD`: cambiar la contraseña invalida todas las sesiones.
+- Freno a la fuerza bruta: 1 s de espera por intento fallido y bloqueo de 15 min tras 10 fallos.
+- La autenticación básica sigue funcionando para scripts y pruebas.
+
 ## v1.2.0 — 03/12/2026
 
 Muchos menos falsos positivos en documentos largos (pólizas, contratos, condiciones generales).

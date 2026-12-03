@@ -2,12 +2,13 @@
 # Antes de desplegar, cambia ANON_PASSWORD.
 services:
   anonimizador:
-    image: ghcr.io/z2gpmc0q/anonimizador:v1.2.0   # versión fija: para actualizar, cambia el número
+    image: ghcr.io/z2gpmc0q/anonimizador:v1.2.1   # versión fija: para actualizar, cambia el número
     container_name: anonimizador
     restart: unless-stopped
     environment:
       ANON_USER: "anon"
       ANON_PASSWORD: "CAMBIA-ESTO-por-una-clave-larga"   # mínimo 12 caracteres, distinta a la del NAS
+      SESSION_DAYS: "30"         # «Recordarme en este dispositivo»: días sin pedir la contraseña
       RETENTION_DAYS: "1"        # se borra todo a las 24 h (o al pulsar «Terminar y borrar»)
       MAX_MB: "50"
       IDLE_SECONDS: "900"        # libera los modelos tras 15 min sin uso (0 = nunca)
