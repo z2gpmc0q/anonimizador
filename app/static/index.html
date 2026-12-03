@@ -557,10 +557,15 @@ function pintarPrevia() {
     let re; try { re = rxValor(it.valor); } catch (_) { continue; }
     for (const m of textoDoc.matchAll(re)) hits.push({ s: m.index, e: m.index + m[0].length, it });
   }
-  hits.sort((a, b) => a.s - b.s || (b.e - b.s) - (a.e - a.s));
+  // Si se solapan, gana lo que has añadido tú y, después, lo más largo: «calle del Prado» detectado
+  // no puede tapar «calle del Prado 13, Madrid 28014» seleccionado a mano
+  const prioridad = h => (h.it.extra !== undefined ? 1e6 : 0) + (h.e - h.s);
+  const elegidos = [];
+  for (const h of hits.sort((a, b) => prioridad(b) - prioridad(a) || a.s - b.s))
+    if (!elegidos.some(o => h.s < o.e && o.s < h.e)) elegidos.push(h);
+  elegidos.sort((a, b) => a.s - b.s);
   let html = '', pos = 0;
-  for (const h of hits) {
-    if (h.s < pos) continue;
+  for (const h of elegidos) {
     const it = h.it, nombre = TIPO[it.etq]?.[1] || it.etq;
     const ayuda = it.extra !== undefined ? `${nombre} · añadido por ti · pulsa para quitarlo`
       : it.fijo ? `${nombre} · ya tiene marcador` : `${nombre} · pulsa para ${it.on ? 'dejarlo visible' : 'ocultarlo'}`;

@@ -124,6 +124,20 @@ def test_direcciones_de_factura():
     assert not any("cm" in x or "Euros" in x for x in d), d
 
 
+def test_direccion_con_poblacion_y_cp():
+    for texto, esperado in [
+        ("Vive en calle del prado 13, Madrid 04123. Teléfono", "calle del prado 13, Madrid 04123"),
+        ("Domicilio: C/ Mayor 5, 2º B, 08001 Barcelona.", "C/ Mayor 5, 2º B, 08001 Barcelona"),
+        ("Carrer de Balmes 45, Sant Cugat del Vallès, 08173", "Carrer de Balmes 45, Sant Cugat del Vallès, 08173"),
+    ]:
+        d = _busca("ES_DIRECCION", texto)
+        assert esperado in d, (texto, d)
+    # No se come lo que sigue si no hay código postal, ni importes
+    d = _busca("ES_DIRECCION", "Calle Mayor 3, Juan Pérez firmó. Avda. Diagonal 100, Total 28000")
+    assert "Calle Mayor 3" in d and "Avda. Diagonal 100" in d, d
+    assert not any("Juan" in x or "Total" in x for x in d), d
+
+
 def test_tipo_desde():
     assert reglas.tipo_desde("PERSONA") == "PERSON"
     assert reglas.tipo_desde("person") == "PERSON"

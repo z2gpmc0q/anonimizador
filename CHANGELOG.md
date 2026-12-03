@@ -1,5 +1,10 @@
 # Versiones
 
+## v1.3.2 — 03/12/2026
+
+- **Direcciones completas**: la regla de direcciones incluye la población y el código postal de la misma línea («calle del Prado 13, Madrid 28014», «C/ Mayor 5, 2º B, 08001 Barcelona»). Sin código postal no se alarga, para no llevarse lo que siga.
+- **Lo que seleccionas a mano manda**: en la vista del documento, si tu selección se solapa con algo detectado, se marca entera tu selección (antes ganaba lo detectado si empezaba antes y el resto quedaba sin marcar).
+
 ## v1.3.1 — 03/12/2026
 
 - Los PDF con **firma digital** ya no fallan en el OCR («DigitalSignatureError»). Anonimizar un documento ya invalida su firma, así que el OCR sigue adelante (`--invalidate-digital-signatures`). El PDF tachado no conserva la firma.
