@@ -24,8 +24,6 @@ CLAVE = os.environ.get("ANON_PASSWORD", "")
 DIR_DATOS = Path(os.environ.get("DATA_DIR", "/data"))
 RETENCION_DIAS = float(os.environ.get("RETENTION_DAYS", "1"))
 MAX_BYTES = int(os.environ.get("MAX_MB", "50")) * 1024 * 1024
-DIR_ENTRADA = Path(os.environ.get("DIR_ENTRADA", "/entrada"))   # carpeta «Anonimizar» del NAS (solo lectura)
-DIR_SALIDA = Path(os.environ.get("DIR_SALIDA", "/salida"))      # carpeta «Anonimizados» del NAS
 SESION_DIAS = float(os.environ.get("SESSION_DAYS", "30"))   # «Recordarme en este dispositivo»
 SESION_CORTA_H = 12                                         # sin «Recordarme»: hasta cerrar el navegador (máx. 12 h)
 
@@ -212,76 +210,12 @@ def salir(response: Response):
     return {"ok": True}
 
 
-# ---------------------------------------------------------------------------
-# Carpetas del NAS: elegir el documento en «Anonimizar» y guardar el resultado en «Anonimizados»
-# ---------------------------------------------------------------------------
-def _carpeta(p: Path, escribir: bool = False) -> bool:
-    return p.is_dir() and os.access(p, os.R_OK | os.X_OK | (os.W_OK if escribir else 0))
-
-
-def _ruta_entrada(relativa: str) -> Path:
-    """Ruta de un archivo de la carpeta de entrada, sin salir de ella (ni con «..» ni con enlaces)."""
-    base = DIR_ENTRADA.resolve()
-    ruta = (base / relativa).resolve()
-    if not _carpeta(DIR_ENTRADA) or not ruta.is_relative_to(base) or not ruta.is_file():
-        raise HTTPException(404, "No encuentro ese archivo en la carpeta del NAS")
-    if ruta.suffix.lower() not in pipeline.EXT_ADMITIDAS:
-        raise HTTPException(415, f"Formato no admitido ({ruta.suffix}). Usa PDF, JPG, PNG o TIFF.")
-    return ruta
-
-
-@app.get("/api/nas", dependencies=[Depends(autentica)])
-def nas():
-    """Qué carpetas del NAS están montadas y los documentos de la de entrada (los más recientes primero)."""
-    archivos = []
-    if _carpeta(DIR_ENTRADA):
-        base = DIR_ENTRADA.resolve()
-        for f in base.rglob("*"):
-            rel = f.relative_to(base)
-            if (len(rel.parts) > 4 or any(x.startswith((".", "#", "@")) for x in rel.parts)
-                    or f.suffix.lower() not in pipeline.EXT_ADMITIDAS or not f.is_file()):
-                continue
-            st = f.stat()
-            archivos.append({"ruta": str(rel), "tam": st.st_size, "fecha": st.st_mtime})
-        archivos.sort(key=lambda a: a["fecha"], reverse=True)
-    return {"entrada": _carpeta(DIR_ENTRADA), "salida": _carpeta(DIR_SALIDA, escribir=True),
-            "archivos": archivos[:300]}
-
-
-@app.post("/api/guardar/{job}", dependencies=[Depends(autentica)])
-def guardar_en_nas(job: str):
-    """Copia el PDF tachado y el texto a «Anonimizados» sin sobrescribir nada."""
-    d = _dir(job)
-    if not _carpeta(DIR_SALIDA, escribir=True):
-        raise HTTPException(409, "La carpeta «Anonimizados» no está montada o no tiene permiso de escritura")
-    if not (d / "tachado.pdf").is_file():
-        raise HTTPException(409, "Primero oculta los datos")
-    base = Path(_lee(d, "info.json")["nombre"]).stem + "_anonimizado"
-    n, sufijo = 1, ""
-    while (DIR_SALIDA / f"{base}{sufijo}.pdf").exists() or (DIR_SALIDA / f"{base}{sufijo}.txt").exists():
-        n += 1
-        sufijo = f"_{n}"
-    guardados = []
-    for origen, ext in (("tachado.pdf", ".pdf"), ("texto.txt", ".txt")):
-        if (d / origen).is_file():
-            destino = DIR_SALIDA / f"{base}{sufijo}{ext}"
-            shutil.copyfile(d / origen, destino)
-            guardados.append(destino.name)
-    return {"guardados": guardados}
-
-
 @app.post("/api/analizar", dependencies=[Depends(autentica)])
-def analizar(archivo: UploadFile | None = File(None), nas: str = Form(""), terminos: str = Form(""),
-             idioma: str = Form("auto"), conversacion: str = Form(""), nombre_conversacion: str = Form("")):
+def analizar(archivo: UploadFile = File(...), terminos: str = Form(""), idioma: str = Form("auto"),
+             conversacion: str = Form(""), nombre_conversacion: str = Form("")):
     _limpia_antiguos()
     conv = _lee_conv(conversacion) if conversacion else None
-    if nas:                        # documento elegido en la carpeta «Anonimizar» del NAS
-        ruta_nas = _ruta_entrada(nas)
-        nombre, fuente = ruta_nas.name, ruta_nas.open("rb")
-    elif archivo is not None:      # documento subido desde el navegador
-        nombre, fuente = Path(archivo.filename or "documento.pdf").name, archivo.file
-    else:
-        raise HTTPException(422, "Falta el documento")
+    nombre = Path(archivo.filename or "documento.pdf").name
     ext = Path(nombre).suffix.lower()
     if ext not in pipeline.EXT_ADMITIDAS:
         raise HTTPException(415, f"Formato no admitido ({ext}). Usa PDF, JPG, PNG o TIFF.")
@@ -291,18 +225,14 @@ def analizar(archivo: UploadFile | None = File(None), nas: str = Form(""), termi
     d.mkdir(mode=0o700)
     original = d / f"original{ext}"
     total = 0
-    try:
-        with original.open("wb") as f:
-            while bloque := fuente.read(1024 * 1024):
-                total += len(bloque)
-                if total > MAX_BYTES:
-                    f.close()
-                    shutil.rmtree(d, ignore_errors=True)
-                    raise HTTPException(413, "Archivo demasiado grande")
-                f.write(bloque)
-    finally:
-        if nas:
-            fuente.close()
+    with original.open("wb") as f:
+        while bloque := archivo.file.read(1024 * 1024):
+            total += len(bloque)
+            if total > MAX_BYTES:
+                f.close()
+                shutil.rmtree(d, ignore_errors=True)
+                raise HTTPException(413, "Archivo demasiado grande")
+            f.write(bloque)
 
     try:
         ocr = pipeline.prepara(original, d / "trabajo.pdf")

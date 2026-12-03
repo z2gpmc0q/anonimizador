@@ -1,15 +1,12 @@
 # Versiones
 
-## v1.4.0 — 03/12/2026
+## v1.4.1 — 04/12/2026
 
-Trabajar con documentos que ya están en el NAS, sin descargarlos al PC.
+- **Retirada la función de carpetas del NAS** de la v1.4.0 (elegir de «Anonimizar» y guardar en «Anonimizados»): exigía un contenedor más y cambiar el usuario. Mismo funcionamiento que la v1.3.2; el compose vuelve a ser el de antes (`user: "10001:10001"`, sin carpetas).
 
-- **Elegir de la carpeta «Anonimizar»** (montada solo lectura): lista con buscador, los más recientes primero, también en subcarpetas. Rutas con `..` o enlaces que salgan de la carpeta se rechazan.
-- **Guardar en el NAS**: copia el PDF tachado y el texto a «Anonimizados», sin sobrescribir (`_2`, `_3`…).
-- El contenedor corre como `Admin-nas` (`1002:10`), igual que el resto de servicios con carpetas del NAS. Nuevo contenedor de un solo uso `permisos` que cambia el propietario de los datos existentes al desplegar.
-- Pruebas de extremo a extremo con carpetas simuladas: listar, analizar desde la carpeta, intento de salir con «..», guardar y no sobrescribir.
+## v1.4.0 — 03/12/2026 (retirada en v1.4.1)
 
-**Al actualizar**: crea antes `Documentos/Anonimizar` y `Documentos/Anonimizados` y usa el compose nuevo entero (lleva el servicio `permisos`, las dos carpetas y `user: "1002:10"`). Mantén tu `ANON_PASSWORD` y tus ajustes.
+Carpetas del NAS «Anonimizar» y «Anonimizados». No usar.
 
 ## v1.3.2 — 03/12/2026
 
