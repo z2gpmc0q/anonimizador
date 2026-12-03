@@ -2,7 +2,7 @@
 
 Herramienta web que corre en el NAS (Docker) para quitar los datos personales de un documento **antes** de enviarlo a un LLM externo (ChatGPT, Claude, Gemini…) y, si lo necesitas, **volver a poner los datos reales** en la respuesta del LLM.
 
-**Versión actual: v1.2.1.** Los cambios de cada versión están en [CHANGELOG.md](CHANGELOG.md) y en *Releases*. La versión instalada aparece en la cabecera de la app.
+**Versión actual: v1.3.0.** Los cambios de cada versión están en [CHANGELOG.md](CHANGELOG.md) y en *Releases*. La versión instalada aparece en la cabecera de la app.
 
 Todo el procesamiento es local: el documento no sale del NAS y el contenedor no hace ninguna conexión a Internet mientras funciona (los modelos van dentro de la imagen; GitHub la prueba en una red sin Internet antes de publicarla).
 
@@ -83,7 +83,7 @@ En GitHub, en tu repositorio `anonimizador`:
 
 1. Abre **Docker** en UGOS → **Proyecto** → **Crear**, igual que con Immich o Paperless.
 2. Nombre: `anonimizador`.
-3. Pega el contenido de `docker-compose.yml` (ya apunta a la versión actual, `v1.2.1`) y cambia `ANON_PASSWORD` por una contraseña larga (12 caracteres o más, distinta a la del NAS). Guárdala en tu gestor de contraseñas.
+3. Pega el contenido de `docker-compose.yml` (ya apunta a la versión actual, `v1.3.0`) y cambia `ANON_PASSWORD` por una contraseña larga (12 caracteres o más, distinta a la del NAS). Guárdala en tu gestor de contraseñas.
 4. **Desplegar**. UGOS descarga la imagen y arranca el contenedor. Tras 1–2 minutos, mientras carga los modelos, su estado pasa a *healthy* (en ejecución).
 
 No hay que crear carpetas ni cambiar permisos: los datos van en un volumen de Docker que se crea solo, con los permisos correctos.
@@ -114,6 +114,11 @@ Pestaña **Listas**:
 - **No ocultar nunca**: palabras que el detector marca por error (Agencia Tributaria, tu banco, hospitales con nombre de persona…). Se compara el valor completo: añade la forma exacta que veas en la revisión.
 
 Pulsa **Guardar listas**.
+
+**Desde la revisión (v1.3.0)**, sin ir a la pestaña Listas. Así las listas se van completando con el uso; el programa no aprende solo:
+- En la vista **Como lista**, cada dato tiene dos botones: **Ocultar siempre** y **No ocultar nunca**. Se guarda al momento y aparece un aviso con **Deshacer** durante unos segundos. «No ocultar nunca» además lo desmarca en ese documento.
+- Para lo que añades a mano (escrito o seleccionado en el documento), marca **«Guardar también en Ocultar siempre lo que añadas a mano»**: se guarda al pulsar *Ocultar datos*.
+- No se duplica nada: si el valor ya estaba en la lista, solo avisa.
 
 ---
 
@@ -160,7 +165,7 @@ Lo único que hay en GitHub es el código y la imagen, públicos y sin datos tuy
 
 ## Mantenimiento
 
-- **Versiones**: el compose usa una versión fija (`…/anonimizador:v1.2.1`). El número sale del archivo `VERSION`; cuando cambia, GitHub crea la versión en **Releases** con sus cambios (también en `CHANGELOG.md`). Las reconstrucciones semanales actualizan la imagen de la misma versión con los parches de seguridad.
+- **Versiones**: el compose usa una versión fija (`…/anonimizador:v1.3.0`). El número sale del archivo `VERSION`; cuando cambia, GitHub crea la versión en **Releases** con sus cambios (también en `CHANGELOG.md`). Las reconstrucciones semanales actualizan la imagen de la misma versión con los parches de seguridad.
 - **Actualizar**: en la app Docker de UGOS, edita el proyecto `anonimizador`, cambia el número de versión en la línea `image:` y vuelve a desplegarlo. Al cambiar el número, UGOS descarga la imagen nueva sí o sí. Los datos y las listas se conservan.
 - **Dependencias fijas** (desde v1.1.1): `constraints.txt` fija la versión exacta de todos los paquetes de Python, y el `Dockerfile` la de torch, los modelos de spaCy y la revisión del modelo GLiNER. Dos compilaciones del mismo commit instalan lo mismo; la reconstrucción semanal solo cambia los parches de Debian de la imagen base (`python:3.12-slim-trixie`). Para actualizar dependencias:
   1. Cambiar los rangos en `requirements.txt` (o la versión en el `Dockerfile`) y regenerar `constraints.txt` con lo que instala la imagen nueva: `docker run --rm --entrypoint pip ghcr.io/z2gpmc0q/anonimizador:<commit> freeze --exclude torch --exclude es-core-news-lg --exclude ca-core-news-md --exclude en-core-web-md`.

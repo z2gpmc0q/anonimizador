@@ -138,6 +138,29 @@ st, _ = peticion("PUT", "/api/listas", json.dumps({"terminos": nuevo, "permitido
                  "application/json")
 comprueba(st == 200, "guardar listas")
 
+
+def termino(accion, lista, valor, tipo=""):
+    ruta = "/api/listas/termino" + ("/quitar" if accion == "quitar" else "")
+    return peticion("POST", ruta, json.dumps({"lista": lista, "valor": valor, "tipo": tipo}).encode(), "application/json")
+
+
+st, r = termino("anadir", "permitidos", "Mutua Ficticia")
+comprueba(st == 200 and r.get("anadido") is True, "«No ocultar nunca» desde la revisión: añade")
+st, r = termino("anadir", "permitidos", "mutua  ficticia")
+comprueba(st == 200 and r.get("anadido") is False, "no duplica (mayúsculas y espacios)")
+st, r = termino("anadir", "terminos", "Txema Ficticio", "PERSONA")
+_, listas2 = peticion("GET", "/api/listas")
+comprueba(st == 200 and "Txema Ficticio;PERSONA" in listas2["terminos"], "«Ocultar siempre» guarda valor;TIPO")
+st, r = termino("quitar", "terminos", "Txema Ficticio")
+_, listas3 = peticion("GET", "/api/listas")
+comprueba(st == 200 and r.get("quitado") is True and "Txema Ficticio" not in listas3["terminos"]
+          and "Pere Soler Bosch;PERSONA" in listas3["terminos"], "«Deshacer» quita solo ese término")
+st, _ = termino("anadir", "terminos", "a;b")
+comprueba(st == 422, "rechaza valores con «;»")
+st, _ = termino("anadir", "otra", "Algo")
+comprueba(st == 422, "rechaza listas desconocidas")
+termino("quitar", "permitidos", "Mutua Ficticia")
+
 print("\n[PDF digital es/ca/en]")
 a, g = analiza_y_genera(FIX / "contrato_digital.pdf")
 if a and g:

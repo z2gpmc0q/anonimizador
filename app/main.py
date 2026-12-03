@@ -378,13 +378,72 @@ def leer_listas():
     return {n: (DIR_LISTAS / f"{n}.txt").read_text(encoding="utf-8") for n in LISTAS}
 
 
+class PeticionTermino(BaseModel):
+    lista: str          # "terminos" (Ocultar siempre) o "permitidos" (No ocultar nunca)
+    valor: str
+    tipo: str = ""      # solo para "terminos": PERSONA, LUGAR, DNI…
+
+
+_lock_listas = threading.Lock()
+
+
+def _valida_termino(p: PeticionTermino) -> tuple[Path, str]:
+    if p.lista not in LISTAS:
+        raise HTTPException(422, "Lista desconocida")
+    valor = " ".join(p.valor.split())
+    if not 2 <= len(valor) <= 200 or ";" in valor or valor.startswith("#"):
+        raise HTTPException(422, "Valor no válido para la lista")
+    return DIR_LISTAS / f"{p.lista}.txt", valor
+
+
+def _valores_de(lineas: list[str]) -> set[str]:
+    return {seudo.normaliza(l.partition(";")[0]) for l in lineas if l.strip() and not l.lstrip().startswith("#")}
+
+
+def _escribe_lista(ruta: Path, lineas: list[str]) -> None:
+    tmp = ruta.with_suffix(".txt.tmp")
+    tmp.write_text("\n".join(lineas).rstrip("\n") + "\n", encoding="utf-8")
+    tmp.replace(ruta)
+
+
+@app.post("/api/listas/termino", dependencies=[Depends(autentica)])
+def anadir_termino(p: PeticionTermino):
+    """Añade un valor a una lista desde la revisión. No duplica: si ya está, no hace nada."""
+    ruta, valor = _valida_termino(p)
+    linea = valor
+    if p.lista == "terminos":
+        tipo = reglas.tipo_desde(p.tipo or "DATO")
+        linea = f"{valor};{reglas.ETIQUETAS.get(tipo, 'DATO')}"
+    with _lock_listas:
+        lineas = ruta.read_text(encoding="utf-8").splitlines()
+        if seudo.normaliza(valor) in _valores_de(lineas):
+            return {"anadido": False}
+        _escribe_lista(ruta, lineas + [linea])
+    return {"anadido": True}
+
+
+@app.post("/api/listas/termino/quitar", dependencies=[Depends(autentica)])
+def quitar_termino(p: PeticionTermino):
+    """Deshace un «Ocultar siempre» / «No ocultar nunca»: quita las líneas con ese valor."""
+    ruta, valor = _valida_termino(p)
+    clave = seudo.normaliza(valor)
+    with _lock_listas:
+        lineas = ruta.read_text(encoding="utf-8").splitlines()
+        quedan = [l for l in lineas if l.lstrip().startswith("#") or not l.strip()
+                  or seudo.normaliza(l.partition(";")[0]) != clave]
+        if len(quedan) != len(lineas):
+            _escribe_lista(ruta, quedan)
+    return {"quitado": len(quedan) != len(lineas)}
+
+
 @app.put("/api/listas", dependencies=[Depends(autentica)])
 def guardar_listas(p: PeticionListas):
     for n in LISTAS:
-        contenido = getattr(p, n)
-        if len(contenido) > 200_000:
+        if len(getattr(p, n)) > 200_000:
             raise HTTPException(413, f"La lista {n} es demasiado larga")
-        tmp = DIR_LISTAS / f"{n}.txt.tmp"
-        tmp.write_text(contenido.replace("\r\n", "\n"), encoding="utf-8")
-        tmp.replace(DIR_LISTAS / f"{n}.txt")
+    with _lock_listas:
+        for n in LISTAS:
+            tmp = DIR_LISTAS / f"{n}.txt.tmp"
+            tmp.write_text(getattr(p, n).replace("\r\n", "\n"), encoding="utf-8")
+            tmp.replace(DIR_LISTAS / f"{n}.txt")
     return {"ok": True}

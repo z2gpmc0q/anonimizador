@@ -136,6 +136,15 @@ textarea { resize: vertical; }
 .dato .ctx { grid-column: 2 / -1; color: var(--gris); font-family: var(--serif); font-size: 14.5px; line-height: 1.45; }
 .dato .ctx mark { background: var(--c); color: #1C2433; border-radius: 2px; padding: 0 2px; }
 .dato.apagado .valor, .dato.apagado .ctx { opacity: .5; }
+.dato .acc-lista { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.dato .acc-lista button { border: 1px solid var(--linea); background: none; color: var(--gris); border-radius: 999px;
+  padding: 3px 10px; font-size: 12.5px; cursor: pointer; min-height: 28px; }
+.dato .acc-lista button:hover { color: var(--tinta); border-color: var(--tinta); }
+.aviso-lista { position: fixed; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 30;
+  display: flex; align-items: center; gap: 12px; max-width: calc(100% - 32px); padding: 10px 14px; border-radius: 12px;
+  background: var(--tinta); color: var(--papel); font-size: 14.5px; box-shadow: 0 6px 24px rgba(0,0,0,.18); }
+.aviso-lista span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.aviso-lista button { border: 0; background: none; color: var(--c-persona); font-weight: 650; cursor: pointer; padding: 4px 6px; flex: none; }
 .dato.apagado .valor mark { background: none; text-decoration: line-through; }
 .fijo { font-size: 12px; color: var(--gris); }
 
@@ -265,7 +274,7 @@ body.con-barra main { padding-bottom: 140px; }
   <!-- Paso 2 -->
   <section class="hoja oculto" id="s-revisar">
     <h2>Revisa lo que se va a ocultar</h2>
-    <p class="sub">Desmarca lo que puede quedarse visible. Si falta algo, añádelo abajo.</p>
+    <p class="sub">Desmarca lo que puede quedarse visible. Si falta algo, añádelo abajo. En la vista «Como lista», cada dato tiene «Ocultar siempre» y «No ocultar nunca» para guardarlo en tus listas.</p>
     <div class="resumen" id="resumen"></div>
     <div class="vistas" role="tablist" aria-label="Forma de revisar">
       <button id="v-doc" class="on" role="tab" onclick="vista('doc')">En el documento</button>
@@ -279,6 +288,9 @@ body.con-barra main { padding-bottom: 140px; }
     <div id="vista-lista" class="oculto"><div id="grupos"></div></div>
     <label class="campo" style="margin-top:14px">Escribir a mano lo que falte (uno por línea)
       <textarea id="extra" rows="2" placeholder="Txema;PERSONA"></textarea></label>
+    <label style="display:flex;gap:10px;align-items:center;margin-top:10px;font-size:15px">
+      <input type="checkbox" id="guardar-extra" style="width:18px;height:18px;accent-color:var(--tinta)">
+      Guardar también en «Ocultar siempre» lo que añadas a mano</label>
     <label style="display:flex;gap:10px;align-items:center;margin-top:12px;font-size:15px">
       <input type="checkbox" id="instr" checked style="width:18px;height:18px;accent-color:var(--tinta)">
       Añadir una nota para que el LLM respete los marcadores</label>
@@ -321,6 +333,7 @@ body.con-barra main { padding-bottom: 140px; }
   </section>
 </div>
 
+<div class="aviso-lista oculto" id="aviso-lista" role="status"><span id="aviso-lista-t"></span><button id="aviso-lista-d" type="button">Deshacer</button></div>
 <div class="barra-sel oculto" id="barra-sel" role="dialog" aria-label="Ocultar el texto seleccionado">
   <span class="sel-txt" id="sel-txt"></span>
   <select id="sel-tipo" aria-label="Tipo de dato">
@@ -474,6 +487,7 @@ function pintarRevision(d) {
           <span class="valor"><mark>${esc(e.valor)}</mark></span>
           <span class="meta">${esc(origen)}${e.apariciones > 1 ? ` · ${e.apariciones} veces` : ''}</span>
           <span class="ctx">${esc(ctx.antes || '')}${ctx.antes ? ' ' : ''}<mark>${esc(ctx.valor || e.valor)}</mark>${/^[\p{L}\p{N}(¿¡«"]/u.test(ctx.despues || '') ? ' ' : ''}${esc(ctx.despues || '')}</span>
+          <span class="acc-lista">${e.origen === 'lista' ? '' : `<button type="button" onclick="aLista(event, ${e.id}, 'terminos')" title="Se ocultará en todos los documentos">Ocultar siempre</button>`}<button type="button" onclick="aLista(event, ${e.id}, 'permitidos')" title="No se volverá a proponer en ningún documento">No ocultar nunca</button></span>
         </label>`; }).join('')}
     </div>`).join('');
 }
@@ -483,6 +497,37 @@ function grupoTodo(c) {
   cajas.forEach(x => cambiar(+x.dataset.id, marcar, true));
   pintarPrevia();
 }
+/* ---------- Listas desde la revisión ---------- */
+const NOMBRE_LISTA = { terminos: '«Ocultar siempre»', permitidos: '«No ocultar nunca»' };
+let temporizadorAviso = null;
+function avisoLista(texto, deshacer) {
+  $('aviso-lista-t').textContent = texto;
+  $('aviso-lista-d').classList.toggle('oculto', !deshacer);
+  $('aviso-lista-d').onclick = async () => { $('aviso-lista').classList.add('oculto'); await deshacer(); };
+  $('aviso-lista').classList.remove('oculto');
+  clearTimeout(temporizadorAviso);
+  temporizadorAviso = setTimeout(() => $('aviso-lista').classList.add('oculto'), 7000);
+}
+const guardaTermino = (lista, valor, tipo) => api('/api/listas/termino', { method: 'POST',
+  headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lista, valor, tipo: tipo || '' }) });
+async function aLista(ev, id, lista) {
+  ev.preventDefault(); ev.stopPropagation();   // el botón está dentro de la fila: que no cambie la casilla
+  const e = entidades.find(x => x.id === id);
+  if (!e) return;
+  try {
+    const r = await guardaTermino(lista, e.valor, e.etiqueta);
+    const antes = e.marcado;
+    if (lista === 'permitidos' && !e.marcador) cambiar(id, false);
+    if (!r.anadido) return avisoLista(`«${e.valor}» ya estaba en ${NOMBRE_LISTA[lista]}`);
+    avisoLista(`«${e.valor}» añadido a ${NOMBRE_LISTA[lista]}`, async () => {
+      await api('/api/listas/termino/quitar', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lista, valor: e.valor }) });
+      if (lista === 'permitidos' && !e.marcador) cambiar(id, antes);
+      avisoLista(`Deshecho: «${e.valor}» ya no está en ${NOMBRE_LISTA[lista]}`);
+    });
+  } catch (err) { avisoLista(`No se ha podido guardar: ${err.message}`); }
+}
+
 /* Estado único: entidades[].marcado. La lista y el documento se sincronizan desde aquí. */
 function cambiar(id, valor, sinPintar) {
   const e = entidades.find(x => x.id === id);
@@ -580,13 +625,21 @@ async function generar() {
       body: JSON.stringify({ seleccion: ids, extra, instruccion: $('instr').checked }) });
     textoSalida = d.texto;
     pintarDocumento(d);
+    let guardados = 0;
+    if ($('guardar-extra').checked) {
+      for (const linea of extra) {
+        const [valor, tipo] = linea.split(';');
+        try { if ((await guardaTermino('terminos', valor.trim(), (tipo || '').trim())).anadido) guardados++; } catch (_) {}
+      }
+    }
     $('d-pdf').href = `/api/descargar/${job}/tachado.pdf`; $('d-txt').href = `/api/descargar/${job}/texto.txt`;
     const problemas = [...d.avisos,
       ...d.residuales_pdf.map(r => `Sigue visible en el PDF: «${r.valor}»`),
       ...d.residuales_texto.map(r => `Sigue visible en el texto: «${r.valor}»`)];
     msg('m-generar', problemas.length ? 'aviso' : 'ok', problemas.length
       ? '<b>Revisa antes de enviar.</b><br>' + problemas.map(esc).join('<br>')
-      : `${d.mapa.length} datos ocultos y comprobado que no queda ninguno. Echa un vistazo antes de enviarlo.`);
+      : `${d.mapa.length} datos ocultos y comprobado que no queda ninguno. Echa un vistazo antes de enviarlo.`
+      + (guardados ? `<br>${guardados} ${guardados === 1 ? 'término guardado' : 'términos guardados'} en «Ocultar siempre».` : ''));
     $('restaurar').open = false; $('respuesta').value = ''; $('restaurado').classList.add('oculto'); $('a-restaurado').classList.add('oculto'); msg('m-rest');
     paso(3);
   } catch (e) { msg('m-analizar', 'error', esc(e.message)); }
@@ -636,7 +689,7 @@ async function restaurar() {
 
 function reiniciar() {
   job = null; conv = null; entidades = []; textoSalida = ''; textoDoc = ''; anadidos = []; cerrarSel();
-  $('archivo').value = ''; $('terminos').value = ''; $('extra').value = '';
+  $('archivo').value = ''; $('terminos').value = ''; $('extra').value = ''; $('guardar-extra').checked = false;
   $('zona-titulo').textContent = 'Suelta aquí un PDF o una foto';
   $('zona-sub').textContent = 'o púlsalo para elegirlo · PDF, JPG, PNG o TIFF, hasta 50 MB';
   $('b-analizar').disabled = true; msg('m-analizar');
