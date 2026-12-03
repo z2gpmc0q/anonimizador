@@ -1,5 +1,9 @@
 # Versiones
 
+## v1.3.1 — 03/12/2026
+
+- Los PDF con **firma digital** ya no fallan en el OCR («DigitalSignatureError»). Anonimizar un documento ya invalida su firma, así que el OCR sigue adelante (`--invalidate-digital-signatures`). El PDF tachado no conserva la firma.
+
 ## v1.3.0 — 03/12/2026
 
 Completar las listas desde la revisión, sin ir a la pestaña Listas.
