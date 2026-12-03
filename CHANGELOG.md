@@ -1,5 +1,13 @@
 # Versiones
 
+## v1.3.0 — 03/12/2026
+
+Completar las listas desde la revisión, sin ir a la pestaña Listas.
+
+- En la vista «Como lista», cada dato tiene **Ocultar siempre** y **No ocultar nunca**. Se guarda al momento, con aviso y **Deshacer**. «No ocultar nunca» lo desmarca también en ese documento.
+- Casilla **«Guardar también en Ocultar siempre lo que añadas a mano»** para los datos escritos o seleccionados en la revisión.
+- Nuevas rutas `POST /api/listas/termino` y `/api/listas/termino/quitar`: no duplican (mayúsculas y espacios), rechazan valores con «;» y escriben la lista de forma atómica.
+
 ## v1.2.1 — 03/12/2026
 
 - **Página de acceso propia** en lugar de la ventana del navegador, con la casilla **«Recordarme en este dispositivo»** (30 días, `SESSION_DAYS`). Sin marcarla, la sesión dura hasta cerrar el navegador (máximo 12 h).
