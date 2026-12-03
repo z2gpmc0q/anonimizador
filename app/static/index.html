@@ -215,6 +215,7 @@ body.con-barra main { padding-bottom: 140px; }
   <nav aria-label="Secciones">
     <button id="t-doc" class="on" onclick="pestana('doc')">Documento</button>
     <button id="t-list" onclick="pestana('list')">Listas</button>
+    <button id="t-salir" onclick="salir()" title="Cerrar la sesión en este dispositivo">Salir</button>
   </nav>
 </header>
 
@@ -383,9 +384,15 @@ const msg = (id, tipo, html) => { $(id).innerHTML = html ? `<div class="msg ${ti
 
 async function api(url, opts) {
   const r = await fetch(url, opts);
+  if (r.status === 401) { location.replace('/'); throw new Error('Sesión caducada: vuelve a entrar'); }
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(d.detail || `Error ${r.status}`);
   return d;
+}
+
+async function salir() {
+  await fetch('/api/salir', { method: 'POST' }).catch(() => {});
+  location.replace('/');
 }
 
 /* ---------- Navegación ---------- */

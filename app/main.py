@@ -1,4 +1,6 @@
 """Anonimizador local de documentos - API + interfaz web."""
+import hashlib
+import hmac
 import json
 import os
 import re
@@ -9,7 +11,7 @@ import time
 import uuid
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel
@@ -22,6 +24,8 @@ CLAVE = os.environ.get("ANON_PASSWORD", "")
 DIR_DATOS = Path(os.environ.get("DATA_DIR", "/data"))
 RETENCION_DIAS = float(os.environ.get("RETENTION_DAYS", "1"))
 MAX_BYTES = int(os.environ.get("MAX_MB", "50")) * 1024 * 1024
+SESION_DIAS = float(os.environ.get("SESSION_DAYS", "30"))   # «Recordarme en este dispositivo»
+SESION_CORTA_H = 12                                         # sin «Recordarme»: hasta cerrar el navegador (máx. 12 h)
 
 if not USUARIO or len(CLAVE) < 12:
     raise SystemExit("Define ANON_USER y ANON_PASSWORD (mínimo 12 caracteres) en el archivo .env")
@@ -45,16 +49,68 @@ _RUTA_VERSION = Path(__file__).resolve().parent.parent / "VERSION"
 VERSION = "v" + _RUTA_VERSION.read_text().strip() if _RUTA_VERSION.is_file() else "dev"
 
 app = FastAPI(title="Anonimizador", docs_url=None, redoc_url=None, openapi_url=None)
-seguridad = HTTPBasic(realm="Anonimizador")
+seguridad = HTTPBasic(realm="Anonimizador", auto_error=False)
 detector = Detector(DIR_LISTAS)
 
+# ---------------------------------------------------------------------------
+# Sesión: cookie firmada (HMAC). La clave depende de un secreto guardado en el volumen
+# y de la contraseña: si cambias ANON_PASSWORD, todas las sesiones recordadas caducan.
+# ---------------------------------------------------------------------------
+COOKIE = "anon_sesion"
+_RUTA_SECRETO = DIR_DATOS / "clave_sesion"
+if not _RUTA_SECRETO.exists():
+    _RUTA_SECRETO.write_bytes(secrets.token_bytes(32))
+    _RUTA_SECRETO.chmod(0o600)
+_CLAVE_FIRMA = hmac.new(_RUTA_SECRETO.read_bytes(), CLAVE.encode(), hashlib.sha256).digest()
+_fallos: list[float] = []   # intentos fallidos recientes (freno a la fuerza bruta)
+_lock_fallos = threading.Lock()
 
-def autentica(cred: HTTPBasicCredentials = Depends(seguridad)) -> None:
-    ok_u = secrets.compare_digest(cred.username.encode(), USUARIO.encode())
-    ok_c = secrets.compare_digest(cred.password.encode(), CLAVE.encode())
-    if not (ok_u and ok_c):
-        time.sleep(1)
-        raise HTTPException(401, "Credenciales incorrectas", headers={"WWW-Authenticate": "Basic"})
+
+def _firma(caduca: int) -> str:
+    return hmac.new(_CLAVE_FIRMA, f"{USUARIO}|{caduca}".encode(), hashlib.sha256).hexdigest()
+
+
+def _sesion_valida(valor: str | None) -> bool:
+    if not valor or "." not in valor:
+        return False
+    caduca, _, firma = valor.partition(".")
+    if not caduca.isdigit() or int(caduca) < time.time():
+        return False
+    return secrets.compare_digest(firma, _firma(int(caduca)))
+
+
+def _credenciales_validas(usuario: str, clave: str) -> bool:
+    ok_u = secrets.compare_digest(usuario.encode(), USUARIO.encode())
+    ok_c = secrets.compare_digest(clave.encode(), CLAVE.encode())
+    return ok_u and ok_c
+
+
+def _fallo_de_acceso() -> None:
+    """Registra un intento fallido, espera 1 s y, con demasiados seguidos, bloquea 15 min."""
+    ahora = time.time()
+    with _lock_fallos:
+        _fallos[:] = [t for t in _fallos if ahora - t < 900]
+        _fallos.append(ahora)
+        demasiados = len(_fallos) > 10
+    time.sleep(1)
+    if demasiados:
+        raise HTTPException(429, "Demasiados intentos. Espera 15 minutos.")
+
+
+def _autenticado(request: Request, cred: HTTPBasicCredentials | None) -> bool:
+    if _sesion_valida(request.cookies.get(COOKIE)):
+        return True
+    if cred is not None:   # autenticación básica: pruebas automáticas y scripts
+        if _credenciales_validas(cred.username, cred.password):
+            return True
+        _fallo_de_acceso()
+    return False
+
+
+def autentica(request: Request, cred: HTTPBasicCredentials | None = Depends(seguridad)) -> None:
+    # Sin cabecera WWW-Authenticate: el navegador no abre su ventanita; la web muestra su página de acceso
+    if not _autenticado(request, cred):
+        raise HTTPException(401, "Sesión caducada o no iniciada")
 
 
 def _limpia_antiguos() -> None:
@@ -121,9 +177,37 @@ def salud():
     return {"ok": True, "version": VERSION, "modelos_cargados": detector.modelos_cargados()}
 
 
-@app.get("/", response_class=HTMLResponse, dependencies=[Depends(autentica)])
-def inicio():
-    return (ESTATICO / "index.html").read_text(encoding="utf-8")
+@app.get("/", response_class=HTMLResponse)
+def inicio(request: Request, cred: HTTPBasicCredentials | None = Depends(seguridad)):
+    pagina = "index.html" if _autenticado(request, cred) else "acceso.html"
+    return (ESTATICO / pagina).read_text(encoding="utf-8")
+
+
+class PeticionAcceso(BaseModel):
+    usuario: str
+    clave: str
+    recordar: bool = False
+
+
+@app.post("/api/acceso")
+def acceso(p: PeticionAcceso, request: Request, response: Response):
+    if not _credenciales_validas(p.usuario, p.clave):
+        _fallo_de_acceso()
+        raise HTTPException(401, "Usuario o contraseña incorrectos")
+    duracion = SESION_DIAS * 86400 if p.recordar else SESION_CORTA_H * 3600
+    caduca = int(time.time() + duracion)
+    response.set_cookie(
+        COOKIE, f"{caduca}.{_firma(caduca)}",
+        max_age=int(duracion) if p.recordar else None,   # sin «Recordarme»: se borra al cerrar el navegador
+        httponly=True, samesite="strict", secure=request.url.scheme == "https", path="/",
+    )
+    return {"ok": True}
+
+
+@app.post("/api/salir")
+def salir(response: Response):
+    response.delete_cookie(COOKIE, path="/")
+    return {"ok": True}
 
 
 @app.post("/api/analizar", dependencies=[Depends(autentica)])

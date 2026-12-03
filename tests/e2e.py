@@ -90,6 +90,46 @@ print("\n[Seguridad]")
 st, _ = peticion("GET", "/api/conversaciones", auth=False)
 comprueba(st == 401, "sin credenciales → 401")
 
+print("\n[Acceso con sesión]")
+
+
+def acceso(usuario, clave, recordar):
+    cuerpo = json.dumps({"usuario": usuario, "clave": clave, "recordar": recordar}).encode()
+    req = urllib.request.Request(BASE + "/api/acceso", data=cuerpo, method="POST",
+                                 headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status, r.headers.get("Set-Cookie", "")
+    except urllib.error.HTTPError as e:
+        return e.code, ""
+
+
+def con_cookie(ruta, cookie):
+    req = urllib.request.Request(BASE + ruta, headers={"Cookie": cookie})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status, r.read().decode(errors="replace")
+    except urllib.error.HTTPError as e:
+        return e.code, ""
+
+
+st, _ = acceso(USER, CLAVE + "x", True)
+comprueba(st == 401, "contraseña incorrecta → 401")
+st, sc = acceso(USER, CLAVE, True)
+cookie = sc.split(";")[0]
+comprueba(st == 200 and cookie.startswith("anon_sesion=") and "Max-Age" in sc and "HttpOnly" in sc
+          and "SameSite=strict" in sc, "acceso con «Recordarme» → cookie HttpOnly, SameSite, con caducidad")
+st, sc_corta = acceso(USER, CLAVE, False)
+comprueba(st == 200 and "Max-Age" not in sc_corta, "sin «Recordarme» → cookie de sesión del navegador")
+st, _ = con_cookie("/api/listas", cookie)
+comprueba(st == 200, "la cookie da acceso a la API")
+st, _ = con_cookie("/api/listas", cookie[:-1] + ("0" if cookie[-1] != "0" else "1"))
+comprueba(st == 401, "cookie manipulada → 401")
+st, html = con_cookie("/", "")
+comprueba(st == 200 and "Recordarme" in html, "sin sesión, / muestra la página de acceso")
+st, html = con_cookie("/", cookie)
+comprueba(st == 200 and "salir()" in html, "con sesión, / muestra la aplicación")
+
 print("\n[Listas]")
 st, listas = peticion("GET", "/api/listas")
 comprueba(st == 200 and "terminos" in listas, "leer listas")
