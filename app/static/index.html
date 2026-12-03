@@ -84,6 +84,14 @@ h2 { font-size: 22px; line-height: 1.25; margin: 0 0 6px; letter-spacing: -.015e
   background: repeating-linear-gradient(transparent 0 31px, color-mix(in srgb, var(--linea) 55%, transparent) 31px 32px); }
 .zona:hover, .zona.encima { border-color: var(--tinta); }
 .zona .muestra { font-family: var(--serif); font-size: 20px; }
+.nas { margin-top: 12px; border: 1px solid var(--linea); border-radius: 12px; padding: 12px; }
+.nas input[type=search] { width: 100%; padding: 9px 11px; border: 1px solid var(--linea); border-radius: 10px; background: var(--papel); font-size: 15px; }
+.nas ul { list-style: none; margin: 10px 0 0; padding: 0; max-height: 260px; overflow: auto; }
+.nas li button { width: 100%; display: flex; justify-content: space-between; gap: 10px; text-align: left; border: 0; background: none;
+  padding: 9px 6px; border-radius: 8px; cursor: pointer; font-size: 15px; }
+.nas li button:hover, .nas li button.on { background: var(--papel); }
+.nas li button.on { outline: 2px solid var(--tinta); }
+.nas li small { color: var(--gris); white-space: nowrap; }
 .zona .muestra span { background: var(--tinta); color: var(--tinta); border-radius: 3px; padding: 0 2px; }
 .zona strong { font-size: 17px; }
 .zona small { color: var(--gris); }
@@ -249,6 +257,12 @@ body.con-barra main { padding-bottom: 140px; }
       <small id="zona-sub">o púlsalo para elegirlo · PDF, JPG, PNG o TIFF, hasta 50 MB</small>
     </label>
 
+    <details class="nas oculto" id="nas">
+      <summary>O elige uno de la carpeta «Anonimizar» del NAS</summary>
+      <input type="search" id="nas-filtro" placeholder="Buscar por nombre" oninput="pintarNas()" aria-label="Buscar en la carpeta del NAS">
+      <ul id="nas-lista"></ul>
+    </details>
+
     <details class="opciones">
       <summary>Opciones</summary>
       <div class="campos">
@@ -312,6 +326,8 @@ body.con-barra main { padding-bottom: 140px; }
       <button class="btn principal" id="b-copiar" onclick="copiar()">Copiar texto</button>
       <a class="btn" id="d-pdf" href="#">PDF tachado</a>
       <a class="btn" id="d-txt" href="#">Texto (.txt)</a>
+      <button class="btn oculto" id="b-guardar-nas" onclick="guardarNas()">Guardar en el NAS</button>
+      <span class="estado" id="e-guardar-nas" role="status"></span>
     </div>
 
     <div class="bloque">
@@ -429,11 +445,44 @@ zona.addEventListener('drop', ev => { ev.preventDefault(); if (ev.dataTransfer.f
 $('archivo').addEventListener('change', elegido);
 function elegido() {
   const f = $('archivo').files[0];
-  $('b-analizar').disabled = !f;
+  if (f) { nasElegido = ''; pintarNas(); }
+  $('b-analizar').disabled = !f && !nasElegido;
   if (f) {
     $('zona-titulo').innerHTML = `<span class="archivo">📄 ${esc(f.name)}</span>`;
     $('zona-sub').textContent = `${(f.size / 1048576).toFixed(1)} MB · toca para cambiarlo`;
   }
+}
+
+/* ---------- Carpetas del NAS ---------- */
+let nasArchivos = [], nasElegido = '', nasSalida = false;
+async function cargarNas() {
+  try {
+    const d = await api('/api/nas');
+    nasArchivos = d.archivos; nasSalida = d.salida;
+    $('nas').classList.toggle('oculto', !d.entrada);
+    pintarNas();
+  } catch (_) { $('nas').classList.add('oculto'); }
+}
+function pintarNas() {
+  const q = $('nas-filtro').value.trim().toLowerCase();
+  const lista = nasArchivos.filter(a => !q || a.ruta.toLowerCase().includes(q)).slice(0, 100);
+  $('nas-lista').innerHTML = lista.length ? lista.map(a => `<li><button type="button" class="${a.ruta === nasElegido ? 'on' : ''}"
+      onclick="elegirNas(this.dataset.ruta)" data-ruta="${esc(a.ruta)}"><span>${esc(a.ruta)}</span>
+      <small>${(a.tam / 1048576).toFixed(1)} MB · ${new Date(a.fecha * 1000).toLocaleDateString('es-ES')}</small></button></li>`).join('')
+    : `<li class="sub">${nasArchivos.length ? 'Ningún archivo coincide.' : 'La carpeta está vacía.'}</li>`;
+}
+function elegirNas(ruta) {
+  nasElegido = ruta; $('archivo').value = '';
+  $('zona-titulo').innerHTML = `<span class="archivo">📄 ${esc(ruta.split('/').pop())}</span>`;
+  $('zona-sub').textContent = 'De la carpeta «Anonimizar» del NAS · toca aquí para subir otro';
+  $('b-analizar').disabled = false; pintarNas();
+}
+async function guardarNas() {
+  $('b-guardar-nas').disabled = true; $('e-guardar-nas').textContent = 'Guardando…';
+  try {
+    const d = await api(`/api/guardar/${job}`, { method: 'POST' });
+    $('e-guardar-nas').textContent = `Guardado en «Anonimizados»: ${d.guardados.join(', ')}`;
+  } catch (e) { $('e-guardar-nas').textContent = e.message; $('b-guardar-nas').disabled = false; }
 }
 
 async function cargarAnteriores() {
@@ -446,12 +495,14 @@ async function cargarAnteriores() {
 
 async function analizar() {
   const f = $('archivo').files[0];
-  if (!f) return;
+  if (!f && !nasElegido) return;
   const fd = new FormData();
-  fd.append('archivo', f); fd.append('terminos', $('terminos').value); fd.append('idioma', $('idioma').value);
+  if (f) fd.append('archivo', f); else fd.append('nas', nasElegido);
+  const nombreDoc = f ? f.name : nasElegido;
+  fd.append('terminos', $('terminos').value); fd.append('idioma', $('idioma').value);
   fd.append('conversacion', $('conv').value); fd.append('nombre_conversacion', '');
   $('b-analizar').disabled = true; zona.classList.add('analizando'); msg('m-analizar');
-  $('e-analizar').textContent = /\.(jpe?g|png|tiff?)$/i.test(f.name) ? 'Leyendo la imagen con OCR…' : 'Leyendo el documento…';
+  $('e-analizar').textContent = /\.(jpe?g|png|tiff?)$/i.test(nombreDoc) ? 'Leyendo la imagen con OCR…' : 'Leyendo el documento…';
   const t = setTimeout(() => { $('e-analizar').textContent = 'Sigue trabajando: los escaneados tardan más…'; }, 12000);
   try {
     const d = await api('/api/analizar', { method: 'POST', body: fd });
@@ -638,6 +689,7 @@ async function generar() {
       }
     }
     $('d-pdf').href = `/api/descargar/${job}/tachado.pdf`; $('d-txt').href = `/api/descargar/${job}/texto.txt`;
+    $('b-guardar-nas').classList.toggle('oculto', !nasSalida); $('b-guardar-nas').disabled = false; $('e-guardar-nas').textContent = '';
     const problemas = [...d.avisos,
       ...d.residuales_pdf.map(r => `Sigue visible en el PDF: «${r.valor}»`),
       ...d.residuales_texto.map(r => `Sigue visible en el texto: «${r.valor}»`)];
@@ -695,6 +747,7 @@ async function restaurar() {
 function reiniciar() {
   job = null; conv = null; entidades = []; textoSalida = ''; textoDoc = ''; anadidos = []; cerrarSel();
   $('archivo').value = ''; $('terminos').value = ''; $('extra').value = ''; $('guardar-extra').checked = false;
+  nasElegido = ''; $('nas-filtro').value = ''; cargarNas();
   $('zona-titulo').textContent = 'Suelta aquí un PDF o una foto';
   $('zona-sub').textContent = 'o púlsalo para elegirlo · PDF, JPG, PNG o TIFF, hasta 50 MB';
   $('b-analizar').disabled = true; msg('m-analizar');
@@ -719,7 +772,7 @@ async function guardarListas() {
   } catch (e) { msg('m-list', 'error', esc(e.message)); }
 }
 
-cargarAnteriores();
+cargarAnteriores(); cargarNas();
 fetch('/salud').then(r => r.json()).then(d => { if (d.version) $('version').textContent = d.version; }).catch(() => {});
 </script>
 </body>

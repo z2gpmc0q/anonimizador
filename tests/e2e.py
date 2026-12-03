@@ -37,10 +37,11 @@ def multipart(ruta_archivo: Path, campos: dict):
     partes = []
     for k, v in campos.items():
         partes.append(f'--{lim}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode())
-    partes.append(
-        f'--{lim}\r\nContent-Disposition: form-data; name="archivo"; filename="{ruta_archivo.name}"\r\n'
-        f"Content-Type: application/octet-stream\r\n\r\n".encode() + ruta_archivo.read_bytes() + b"\r\n"
-    )
+    if ruta_archivo is not None:
+        partes.append(
+            f'--{lim}\r\nContent-Disposition: form-data; name="archivo"; filename="{ruta_archivo.name}"\r\n'
+            f"Content-Type: application/octet-stream\r\n\r\n".encode() + ruta_archivo.read_bytes() + b"\r\n"
+        )
     partes.append(f"--{lim}--\r\n".encode())
     return b"".join(partes), f"multipart/form-data; boundary={lim}"
 
@@ -235,6 +236,37 @@ for c in t:
 comprueba(st == 200, "borrar conversación")
 st, t = peticion("GET", "/api/conversaciones")
 comprueba(st == 200 and t == [], "no queda nada")
+
+SALIDA_NAS = Path("/nas-salida")   # la carpeta «Anonimizados» vista desde la prueba (solo lectura)
+if SALIDA_NAS.is_dir():
+    print("\n[Carpetas del NAS]")
+    st, n = peticion("GET", "/api/nas")
+    comprueba(st == 200 and n["entrada"] and n["salida"], "detecta las carpetas Anonimizar y Anonimizados")
+    comprueba(any(x["ruta"] == "sub/contrato_digital.pdf" for x in n.get("archivos", [])),
+              "lista los documentos de la carpeta, también en subcarpetas")
+    cuerpo, tipo = multipart(None, {"nas": "../../etc/passwd", "terminos": "", "idioma": "auto"})
+    st, _ = peticion("POST", "/api/analizar", cuerpo, tipo)
+    comprueba(st == 404, "no se puede salir de la carpeta con «..»")
+    cuerpo, tipo = multipart(None, {"nas": "sub/contrato_digital.pdf", "terminos": "", "idioma": "auto",
+                                    "conversacion": "", "nombre_conversacion": "NAS CI"})
+    st, a = peticion("POST", "/api/analizar", cuerpo, tipo)
+    comprueba(st == 200 and any(e["valor"] == "45127839E" for e in a.get("entidades", [])),
+              "analiza un documento elegido en la carpeta del NAS")
+    if st == 200:
+        sel = [e["id"] for e in a["entidades"] if e["marcado"] and not e.get("marcador")]
+        peticion("POST", f"/api/generar/{a['id']}", json.dumps({"seleccion": sel, "extra": [], "instruccion": True}).encode(),
+                 "application/json")
+        st, gu = peticion("POST", f"/api/guardar/{a['id']}")
+        comprueba(st == 200 and (SALIDA_NAS / "contrato_digital_anonimizado.pdf").is_file()
+                  and (SALIDA_NAS / "contrato_digital_anonimizado.txt").is_file(), "guarda PDF y texto en Anonimizados")
+        st, gu2 = peticion("POST", f"/api/guardar/{a['id']}")
+        comprueba(st == 200 and gu2.get("guardados", [""])[0] == "contrato_digital_anonimizado_2.pdf",
+                  "no sobrescribe: el segundo guardado lleva _2")
+        texto_guardado = (SALIDA_NAS / "contrato_digital_anonimizado.txt").read_text(encoding="utf-8")
+        comprueba("45127839E" not in texto_guardado, "el texto guardado no contiene el DNI")
+    _, t = peticion("GET", "/api/conversaciones")
+    for c in t:
+        peticion("DELETE", f"/api/conversaciones/{c['id']}")
 
 print(f"\n{'TODO CORRECTO' if not fallos else f'{len(fallos)} FALLO(S)'}")
 sys.exit(1 if fallos else 0)
