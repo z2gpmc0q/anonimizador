@@ -29,6 +29,9 @@ def _ocr(entrada: Path, salida: Path, es_imagen: bool) -> None:
     cmd = [
         "ocrmypdf", "-l", "spa+cat+eng", "--skip-text", "--rotate-pages", "--deskew",
         "--output-type", "pdf", "--optimize", "0", "--jobs", "2", "--quiet",
+        # PDF con firma digital (pólizas, documentos oficiales): anonimizar ya la invalida,
+        # así que el OCR puede seguir en lugar de fallar con DigitalSignatureError
+        "--invalidate-digital-signatures",
     ]
     if es_imagen:
         cmd += ["--image-dpi", "300"]
