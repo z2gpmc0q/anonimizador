@@ -54,16 +54,12 @@ jobs:
           # externo en ejecución, la prueba siguiente fallaría.
           docker network create --internal sinred
           docker pull -q python:3.12-slim
-          # Carpetas «Anonimizar» (solo lectura) y «Anonimizados» simuladas, como en el NAS
-          mkdir -p /tmp/nas-entrada/sub /tmp/nas-salida
-          cp tests/fixtures/contrato_digital.pdf /tmp/nas-entrada/sub/
-          chmod -R a+rX /tmp/nas-entrada && chmod 777 /tmp/nas-salida
           docker run -d --name anon --network sinred \
             -e ANON_USER=ci -e ANON_PASSWORD=clave-de-prueba-ci -e IDLE_SECONDS=30 -e GLINER_HILOS=2 \
             --user 10001:10001 --read-only --tmpfs /tmp:size=2g,mode=1777 \
             --cap-drop ALL --security-opt no-new-privileges:true \
             --pids-limit 256 --memory 5g --cpus 2 \
-            -v anon_datos:/data -v /tmp/nas-entrada:/entrada:ro -v /tmp/nas-salida:/salida \
+            -v anon_datos:/data \
             anonimizador:prueba
 
       - name: RAM en reposo al arrancar
@@ -73,7 +69,7 @@ jobs:
 
       - name: Prueba de extremo a extremo sin Internet (PDF digital es/ca/en + escaneado con OCR)
         run: |
-          docker run --rm --network sinred -v "$PWD/tests:/tests:ro" -v /tmp/nas-salida:/nas-salida:ro python:3.12-slim \
+          docker run --rm --network sinred -v "$PWD/tests:/tests:ro" python:3.12-slim \
             python3 /tests/e2e.py http://anon:8010 ci clave-de-prueba-ci
 
       - name: RAM con los modelos cargados, y tras la inactividad (debe bajar)
