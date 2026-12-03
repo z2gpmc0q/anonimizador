@@ -1,5 +1,16 @@
 # Versiones
 
+## v1.4.0 — 03/12/2026
+
+Trabajar con documentos que ya están en el NAS, sin descargarlos al PC.
+
+- **Elegir de la carpeta «Anonimizar»** (montada solo lectura): lista con buscador, los más recientes primero, también en subcarpetas. Rutas con `..` o enlaces que salgan de la carpeta se rechazan.
+- **Guardar en el NAS**: copia el PDF tachado y el texto a «Anonimizados», sin sobrescribir (`_2`, `_3`…).
+- El contenedor corre como `Admin-nas` (`1002:10`), igual que el resto de servicios con carpetas del NAS. Nuevo contenedor de un solo uso `permisos` que cambia el propietario de los datos existentes al desplegar.
+- Pruebas de extremo a extremo con carpetas simuladas: listar, analizar desde la carpeta, intento de salir con «..», guardar y no sobrescribir.
+
+**Al actualizar**: crea antes `Documentos/Anonimizar` y `Documentos/Anonimizados` y usa el compose nuevo entero (lleva el servicio `permisos`, las dos carpetas y `user: "1002:10"`). Mantén tu `ANON_PASSWORD` y tus ajustes.
+
 ## v1.3.2 — 03/12/2026
 
 - **Direcciones completas**: la regla de direcciones incluye la población y el código postal de la misma línea («calle del Prado 13, Madrid 28014», «C/ Mayor 5, 2º B, 08001 Barcelona»). Sin código postal no se alarga, para no llevarse lo que siga.

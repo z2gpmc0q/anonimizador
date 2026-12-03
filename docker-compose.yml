@@ -1,10 +1,28 @@
 # Anonimizador local de documentos — para pegar en UGOS: Docker → Proyecto → Crear
-# Antes de desplegar, cambia ANON_PASSWORD.
+# Antes de desplegar, cambia ANON_PASSWORD y crea en el NAS las carpetas Documentos/Anonimizar y Documentos/Anonimizados.
 services:
+  # Un solo uso por despliegue: deja los datos (listas, trabajos) a nombre de Admin-nas (1002:10),
+  # el usuario con el que corre el Anonimizador desde v1.4.0. Termina en un segundo y se para.
+  permisos:
+    image: alpine:3
+    container_name: anonimizador-permisos
+    command: ["chown", "-R", "1002:10", "/data"]
+    volumes:
+      - anon_datos:/data
+    network_mode: none
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_READ_SEARCH]   # solo cambiar propietario y poder recorrer las carpetas
+    security_opt:
+      - no-new-privileges:true
+    restart: "no"
+
   anonimizador:
-    image: ghcr.io/z2gpmc0q/anonimizador:v1.3.2   # versión fija: para actualizar, cambia el número
+    image: ghcr.io/z2gpmc0q/anonimizador:v1.4.0   # versión fija: para actualizar, cambia el número
     container_name: anonimizador
     restart: unless-stopped
+    depends_on:
+      permisos:
+        condition: service_completed_successfully
     environment:
       ANON_USER: "anon"
       ANON_PASSWORD: "CAMBIA-ESTO-por-una-clave-larga"   # mínimo 12 caracteres, distinta a la del NAS
@@ -18,8 +36,10 @@ services:
       - "8010:8010"              # 8000 = Paperless, 2283 = Immich. NO abrir en el router.
     volumes:
       - anon_datos:/data         # trabajos temporales y listas (volumen Docker, en el SSD)
+      - /volume1/Documentos/Anonimizar:/entrada:ro      # documentos para anonimizar (solo lectura)
+      - /volume1/Documentos/Anonimizados:/salida        # resultados con «Guardar en el NAS»
     # --- Endurecimiento (menor privilegio) ---
-    user: "10001:10001"
+    user: "1002:10"              # Admin-nas, como Paperless, Calibre, Stirling y Jellyfin: lee y escribe esas carpetas
     read_only: true
     tmpfs:
       - /tmp:size=2g,mode=1777
