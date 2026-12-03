@@ -84,6 +84,14 @@ def valida_nss(texto: str) -> bool:
 
 
 # (nombre, regex, puntuación base, flags propios o None = IGNORECASE por defecto)
+# Piezas para la cola de una dirección: código postal y población (con mayúscula, hasta 3 palabras)
+_CP = r"(?:0[1-9]|[1-4]\d|5[0-2])\d{3}"
+_POBLACION = (
+    r"(?!(?:Total|TOTAL|Importe|IMPORTE|Tel|TEL|Tlf|Teléfono|TELÉFONO|Euros?|EUROS?|EUR)\b)"
+    r"(?-i:[A-ZÁÉÍÓÚÑÀÈÒÇ][A-Za-zÁÉÍÓÚÑÀÈÒÇáéíóúñàèòç'·-]+"
+    r"(?:[ \t]+(?:de|del|la|les|el|i|y|DE|DEL|LA|LES|EL)?[ \t]*[A-ZÁÉÍÓÚÑÀÈÒÇ][A-Za-zÁÉÍÓÚÑÀÈÒÇáéíóúñàèòç'·-]+){0,2})"
+)
+
 PATRONES = {
     # Regla propia: el EmailRecognizer de Presidio usa tldextract, que descarga
     # la lista de sufijos públicos de Internet. Así no sale ninguna conexión.
@@ -120,7 +128,9 @@ PATRONES = {
             r"(?:,?[ \t]*\d{1,2}[ºª°]?[ \t]*[A-Za-z0-9]?[ªa]?\b)?"
             # Escalera, planta, puerta: «Esc. A, Pta 2», «Bajo Izda.», «Àtic 1a»
             r"(?:[,\- \t]*(?:Esc(?:alera)?\.?|Planta|Piso|Pta\.?|Puerta|Porta|Bajo|Bj\.?|Pral\.?|"
-            r"Entlo\.?|Entresuelo|[ÀA]tico|[ÀA]tic|Dcha\.?|Izda\.?|Izq\.?)[ \t]*[0-9A-Za-zºª]{0,3}\b){0,3}",
+            r"Entlo\.?|Entresuelo|[ÀA]tico|[ÀA]tic|Dcha\.?|Izda\.?|Izq\.?)[ \t]*[0-9A-Za-zºª]{0,3}\b){0,3}"
+            # Población y código postal en la misma línea: «…, 28013 Madrid» o «…, Madrid 28013»
+            rf"(?:,?[ \t]*(?:{_CP}[ \t]+{_POBLACION}|{_POBLACION}[ \t]*,?[ \t]*{_CP})\b)?",
             0.6,
             None,
         ),
