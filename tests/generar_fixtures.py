@@ -80,7 +80,25 @@ def escaneado():
     img.save(DIR / "contrato_escaneado.png", dpi=(300, 300))
 
 
+def foto_movil():
+    """Foto JPEG con EXIF (autor, descripción, móvil). El texto no tiene datos personales:
+    así ninguna página se tacha y se comprueba que el EXIF se quita aunque no se toque la imagen."""
+    img = Image.new("RGB", (1240, 900), (250, 250, 245))
+    d = ImageDraw.Draw(img)
+    f = ImageFont.truetype(FUENTE, 40)
+    for i, linea in enumerate(["NOTA DE MANTENIMIENTO", "Revisar la caldera el mes que viene.",
+                               "Cambiar el filtro del aire acondicionado."]):
+        d.text((80, 120 + i * 90), linea, font=f, fill=(20, 20, 20))
+    exif = Image.Exif()
+    exif[0x013B] = "Autor_Secreto_EXIF"          # Artist
+    exif[0x010E] = "Descripcion_Secreta_EXIF"    # ImageDescription
+    exif[0x0110] = "Movil_Secreto_EXIF"          # Model
+    img.save(DIR / "foto_movil.jpg", quality=90, dpi=(150, 150), exif=exif.tobytes(),
+             comment=b"Comentario_Secreto_EXIF")
+
+
 if __name__ == "__main__":
     pdf_digital()
     escaneado()
+    foto_movil()
     print("fixtures generados en", DIR)

@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app import reglas, seudo  # noqa: E402
+from app import jpeg, reglas, seudo  # noqa: E402
 
 
 def _busca(entidad, texto):
@@ -233,6 +233,31 @@ def test_conserva_nombres_y_lugares_reales():
 def test_quita_funcionales_al_final():
     assert reglas.limpia_valor("Duración El", "PERSON") == "Duración"
     assert reglas.limpia_valor("Ana Ruiz y", "PERSON") == "Ana Ruiz"
+
+
+def _seg(marca, cuerpo):
+    return bytes((0xFF, marca)) + (len(cuerpo) + 2).to_bytes(2, "big") + cuerpo
+
+
+def test_jpeg_sin_metadatos():
+    exif = _seg(0xE1, b"Exif\x00\x00GPS 40.4168N Laura")
+    xmp = _seg(0xE1, b"http://ns.adobe.com/xap/1.0/\x00<x:xmpmeta>Laura</x:xmpmeta>")
+    iptc = _seg(0xED, b"Photoshop 3.0\x00Laura")
+    com = _seg(0xFE, b"Laura")
+    jfif = _seg(0xE0, b"JFIF\x00\x01\x01")
+    icc = _seg(0xE2, b"ICC_PROFILE\x00\x01\x01perfil")
+    adobe = _seg(0xEE, b"Adobe\x00\x64")
+    dqt = _seg(0xDB, b"\x00" + bytes(64))
+    datos_imagen = b"\xff\xda\x00\x08\x01\x01\x00\x00\x3f\x00\x12\x34\xff\x00\x56\xff\xd9"
+    original = b"\xff\xd8" + jfif + exif + icc + xmp + iptc + com + adobe + dqt + datos_imagen
+    limpio = jpeg.sin_metadatos(original)
+    assert b"Laura" not in limpio and b"GPS" not in limpio
+    assert limpio == b"\xff\xd8" + jfif + icc + adobe + dqt + datos_imagen
+    assert jpeg.sin_metadatos(limpio) == limpio
+    # Lo que no es un JPEG bien formado se devuelve sin tocar
+    assert jpeg.sin_metadatos(b"no es jpeg") == b"no es jpeg"
+    roto = b"\xff\xd8" + exif[:6]
+    assert jpeg.sin_metadatos(roto) == roto
 
 
 if __name__ == "__main__":

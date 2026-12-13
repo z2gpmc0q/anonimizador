@@ -2,7 +2,7 @@
 
 Herramienta web que corre en el NAS (Docker) para quitar los datos personales de un documento **antes** de enviarlo a un LLM externo (ChatGPT, Claude, Gemini…) y, si lo necesitas, **volver a poner los datos reales** en la respuesta del LLM.
 
-**Versión actual: v1.4.1.** Los cambios de cada versión están en [CHANGELOG.md](CHANGELOG.md) y en *Releases*. La versión instalada aparece en la cabecera de la app.
+**Versión actual: v1.4.2.** Los cambios de cada versión están en [CHANGELOG.md](CHANGELOG.md) y en *Releases*. La versión instalada aparece en la cabecera de la app.
 
 Todo el procesamiento es local: el documento no sale del NAS y el contenedor no hace ninguna conexión a Internet mientras funciona (los modelos van dentro de la imagen; GitHub la prueba en una red sin Internet antes de publicarla).
 
@@ -46,7 +46,7 @@ Idiomas: **español** (modelo grande, máxima calidad), **catalán** e **inglés
 | Microsoft Presidio | Motor de detección | github.com/microsoft/presidio |
 | spaCy + modelos es/ca/en | Reconocer nombres, lugares, organizaciones | spacy.io |
 | OCRmyPDF + Tesseract | OCR de escaneados y fotos | ocrmypdf.readthedocs.io |
-| PyMuPDF | Tachado real (borra el texto, no solo lo tapa) | pymupdf.readthedocs.io |
+| PyMuPDF | Tachado real (borra el texto, no solo lo tapa) y limpieza de metadatos | pymupdf.readthedocs.io |
 | Lingua | Detección de idioma, local | github.com/pemistahl/lingua-py |
 | python-stdnum | Validación de CUPS y referencia catastral | github.com/arthurdejong/python-stdnum |
 | GLiNER | Segundo detector de datos personales | github.com/urchade/GLiNER |
@@ -83,7 +83,7 @@ En GitHub, en tu repositorio `anonimizador`:
 
 1. Abre **Docker** en UGOS → **Proyecto** → **Crear**, igual que con Immich o Paperless.
 2. Nombre: `anonimizador`.
-3. Pega el contenido de `docker-compose.yml` (ya apunta a la versión actual, `v1.4.1`) y cambia `ANON_PASSWORD` por una contraseña larga (12 caracteres o más, distinta a la del NAS). Guárdala en tu gestor de contraseñas.
+3. Pega el contenido de `docker-compose.yml` (ya apunta a la versión actual, `v1.4.2`) y cambia `ANON_PASSWORD` por una contraseña larga (12 caracteres o más, distinta a la del NAS). Guárdala en tu gestor de contraseñas.
 4. **Desplegar**. UGOS descarga la imagen y arranca el contenedor. Tras 1–2 minutos, mientras carga los modelos, su estado pasa a *healthy* (en ejecución).
 
 No hay que crear carpetas ni cambiar permisos: los datos van en un volumen de Docker que se crea solo, con los permisos correctos.
@@ -144,6 +144,7 @@ Consejos:
 
 - **Ninguna detección automática es perfecta.** Revisa siempre el texto antes de enviarlo. Los fallos típicos son nombres poco comunes, nombres en MAYÚSCULAS dentro de tablas y apodos. Usa la lista «Ocultar siempre» para los nombres que se repiten, o selecciónalos en la revisión.
 - **Nombres que son palabras comunes**: desde v1.2.0, un nombre o lugar cuyas palabras aparecen también en minúscula en el documento se descarta (evita tachar títulos y palabras como «Restaurante»). Un nombre suelto que coincida con una palabra común del texto y no esté en `NOMBRES_AMBIGUOS` puede no detectarse: con tratamiento («Sr. …») o tras una etiqueta («Titular: …») sí se detecta siempre. Añádelo en la revisión o a «Ocultar siempre».
+- **Metadatos**: el PDF tachado sale sin metadatos (autor, título, programa, fechas, XMP), sin archivos adjuntos ni enlaces, y desde v1.4.2 sin el EXIF de las fotos (ubicación GPS, móvil, fecha, autor). El documento original que subes no se modifica.
 - **Reidentificación por contexto**: «el alcalde de Vic en 2024» identifica a alguien aunque no aparezca su nombre. La herramienta no detecta eso.
 - **Imágenes dentro de PDF digitales** (firmas escaneadas, logotipos con nombre, sellos) no pasan por OCR, así que pueden quedar visibles en el PDF tachado. El texto de salida no las incluye.
 - **Escaneados de mala calidad o texto manuscrito**: si el OCR lee mal un nombre, no se detecta. Revisa con más cuidado.
@@ -165,7 +166,7 @@ Lo único que hay en GitHub es el código y la imagen, públicos y sin datos tuy
 
 ## Mantenimiento
 
-- **Versiones**: el compose usa una versión fija (`…/anonimizador:v1.4.1`). El número sale del archivo `VERSION`; cuando cambia, GitHub crea la versión en **Releases** con sus cambios (también en `CHANGELOG.md`). Las reconstrucciones semanales actualizan la imagen de la misma versión con los parches de seguridad.
+- **Versiones**: el compose usa una versión fija (`…/anonimizador:v1.4.2`). El número sale del archivo `VERSION`; cuando cambia, GitHub crea la versión en **Releases** con sus cambios (también en `CHANGELOG.md`). Las reconstrucciones semanales actualizan la imagen de la misma versión con los parches de seguridad.
 - **Actualizar**: en la app Docker de UGOS, edita el proyecto `anonimizador`, cambia el número de versión en la línea `image:` y vuelve a desplegarlo. Al cambiar el número, UGOS descarga la imagen nueva sí o sí. Los datos y las listas se conservan.
 - **Dependencias fijas** (desde v1.1.1): `constraints.txt` fija la versión exacta de todos los paquetes de Python, y el `Dockerfile` la de torch, los modelos de spaCy y la revisión del modelo GLiNER. Dos compilaciones del mismo commit instalan lo mismo; la reconstrucción semanal solo cambia los parches de Debian de la imagen base (`python:3.12-slim-trixie`). Para actualizar dependencias:
   1. Cambiar los rangos en `requirements.txt` (o la versión en el `Dockerfile`) y regenerar `constraints.txt` con lo que instala la imagen nueva: `docker run --rm --entrypoint pip ghcr.io/z2gpmc0q/anonimizador:<commit> freeze --exclude torch --exclude es-core-news-lg --exclude ca-core-news-md --exclude en-core-web-md`.

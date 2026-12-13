@@ -1,5 +1,10 @@
 # Versiones
 
+## v1.4.2 — 13/12/2026
+
+- **Fotos sin EXIF**: el PDF tachado ya no conserva los metadatos de las fotos JPEG que lleva dentro (ubicación GPS, modelo del móvil, fecha, autor, XMP, IPTC y comentarios). Antes, una foto del móvil los arrastraba al PDF aunque se borraran los metadatos del propio PDF. Se quitan sin recomprimir la imagen: no pierde calidad. Vale también para las fotos incrustadas en PDF digitales.
+- Los metadatos del PDF (autor, título, programa, fechas, XMP), los adjuntos y los enlaces ya se quitaban desde la primera versión.
+
 ## v1.4.1 — 04/12/2026
 
 - **Retirada la función de carpetas del NAS** de la v1.4.0 (elegir de «Anonimizar» y guardar en «Anonimizados»): exigía un contenedor más y cambiar el usuario. Mismo funcionamiento que la v1.3.2; el compose vuelve a ser el de antes (`user: "10001:10001"`, sin carpetas).

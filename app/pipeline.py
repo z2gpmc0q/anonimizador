@@ -5,6 +5,7 @@ from pathlib import Path
 
 import fitz  # PyMuPDF
 
+from . import jpeg
 from .seudo import regex_valor
 
 EXT_IMAGEN = {".jpg", ".jpeg", ".png", ".tif", ".tiff"}
@@ -115,5 +116,30 @@ def tacha(entrada: Path, salida: Path, mapa: list[dict]) -> list[str]:
         doc.del_xml_metadata()
         for nombre in list(doc.embfile_names()):
             doc.embfile_del(nombre)
+        _limpia_imagenes(doc)
         doc.save(salida, garbage=4, deflate=True, clean=True)
     return avisos
+
+
+def _limpia_imagenes(doc) -> None:
+    """Quita EXIF/XMP de las imágenes JPEG del PDF y el XMP propio de cada imagen."""
+    for xref in range(1, doc.xref_length()):
+        try:
+            if doc.xref_get_key(xref, "Subtype")[1] != "/Image":
+                continue
+            if doc.xref_get_key(xref, "Metadata")[0] != "null":
+                doc.xref_set_key(xref, "Metadata", "null")
+            filtro = doc.xref_get_key(xref, "Filter")[1]
+            if filtro not in ("/DCTDecode", "[/DCTDecode]"):
+                continue
+            crudo = doc.xref_stream_raw(xref)
+            limpio = jpeg.sin_metadatos(crudo)
+            if limpio == crudo:
+                continue
+            parametros = doc.xref_get_key(xref, "DecodeParms")
+            doc.update_stream(xref, limpio, compress=False)
+            doc.xref_set_key(xref, "Filter", "/DCTDecode")
+            if parametros[0] != "null":
+                doc.xref_set_key(xref, "DecodeParms", parametros[1])
+        except Exception:  # una imagen rara no debe impedir generar el PDF
+            continue
