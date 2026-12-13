@@ -227,9 +227,20 @@ if a and g:
     comprueba(g["residuales_pdf"] == [], f"PDF escaneado tachado sin restos {g['residuales_pdf']}")
     comprueba(not g["avisos"], f"sin avisos de tachado {g['avisos']}")
 
+print("\n[Foto JPEG con EXIF, en la MISMA conversación]")
+original = (FIX / "foto_movil.jpg").read_bytes()
+comprueba(b"Secreto_EXIF" in original, "la foto de prueba lleva EXIF y comentario")
+a, g = analiza_y_genera(FIX / "foto_movil.jpg", conversacion=conv1)
+if a and g:
+    st, pdf = peticion("GET", f"/api/descargar/{a['id']}/tachado.pdf", crudo=True)
+    comprueba(st == 200 and pdf[:4] == b"%PDF", "descarga del PDF de la foto")
+    comprueba(b"Secreto_EXIF" not in pdf, "el PDF no conserva el EXIF ni el comentario de la foto")
+    comprueba(b"Exif\x00\x00" not in pdf, "el PDF no lleva ningún bloque EXIF")
+    comprueba("NOTA DE MANTENIMIENTO" in g["texto"].upper(), "la imagen sigue legible para el OCR tras limpiarla")
+
 print("\n[Limpieza]")
 st, t = peticion("GET", "/api/conversaciones")
-comprueba(st == 200 and len(t) == 1 and len(t[0]["documentos"]) == 2, "una conversación con 2 documentos")
+comprueba(st == 200 and len(t) == 1 and len(t[0]["documentos"]) == 3, "una conversación con 3 documentos")
 for c in t:
     st, _ = peticion("DELETE", f"/api/conversaciones/{c['id']}")
 comprueba(st == 200, "borrar conversación")
