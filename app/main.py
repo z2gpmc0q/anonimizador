@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel
 
-from . import marca, pipeline, reglas, seudo
+from . import marca, pipeline, registro, reglas, seudo
 from .detector import Detector
 
 USUARIO = os.environ.get("ANON_USER", "")
@@ -44,6 +44,8 @@ for _n in LISTAS:
     if not (DIR_LISTAS / f"{_n}.txt").exists():
         shutil.copyfile(Path(__file__).parent / "listas_defecto" / f"{_n}.txt", DIR_LISTAS / f"{_n}.txt")
 RE_ID = re.compile(r"^[0-9a-f]{32}$")
+RE_REF = re.compile(r"^[A-Z2-9]{6}$")
+REGISTRO = registro.Registro(DIR_DATOS / "registro")   # copias del DNI entregadas (sin imágenes)
 ESTATICO = Path(__file__).parent / "static"
 _RUTA_VERSION = Path(__file__).resolve().parent.parent / "VERSION"
 VERSION = "v" + _RUTA_VERSION.read_text().strip() if _RUTA_VERSION.is_file() else "dev"
@@ -336,28 +338,117 @@ def descargar(job: str, fichero: str):
     return FileResponse(d / fichero, filename=base + sufijo)
 
 
+def _lee_subidas(*subidas: UploadFile | None) -> list[tuple[bytes, str, str]]:
+    """[(datos, extensión, nombre)] de los archivos subidos (anverso y, opcional, reverso)."""
+    salida, total = [], 0
+    for a in subidas:
+        if a is None or not a.filename:
+            continue
+        nombre = Path(a.filename).name
+        ext = Path(nombre).suffix.lower()
+        if ext not in marca.EXT_ADMITIDAS:
+            raise HTTPException(415, f"Formato no admitido ({ext}). Usa PDF, JPG, PNG o TIFF.")
+        datos = a.file.read(MAX_BYTES + 1)
+        total += len(datos)
+        if total > MAX_BYTES:
+            raise HTTPException(413, "Archivo demasiado grande")
+        salida.append((datos, ext, nombre))
+    if not salida:
+        raise HTTPException(422, "Falta el documento.")
+    return salida
+
+
+@app.post("/api/marca/preparar", dependencies=[Depends(autentica)])
+def marca_preparar(archivo: UploadFile = File(...), reverso: UploadFile | None = File(None)):
+    """Vista previa y zonas propuestas para tapar. No se guarda nada."""
+    subidas = _lee_subidas(archivo, reverso)
+    try:
+        paginas = marca.prepara([(d, e) for d, e, _ in subidas])
+    except marca.ErrorMarca as e:
+        raise HTTPException(422, str(e))
+    return {"paginas": paginas, "tipos": marca.TIPOS_ZONA, "modos": {k: sorted(v) for k, v in marca.MODOS.items()}}
+
+
 @app.post("/api/marca", dependencies=[Depends(autentica)])
-def marca_de_agua(archivo: UploadFile = File(...), destinatario: str = Form(""), finalidad: str = Form(""),
-                  fecha: str = Form(""), intensidad: str = Form("fuerte"), formato: str = Form("auto")):
-    """Copia con marca de agua, aplanada a imagen. Se genera en memoria y no se guarda en el NAS."""
-    nombre = Path(archivo.filename or "documento.jpg").name
-    ext = Path(nombre).suffix.lower()
-    if ext not in marca.EXT_ADMITIDAS:
-        raise HTTPException(415, f"Formato no admitido ({ext}). Usa PDF, JPG, PNG o TIFF.")
-    datos = archivo.file.read(MAX_BYTES + 1)
-    if len(datos) > MAX_BYTES:
-        raise HTTPException(413, "Archivo demasiado grande")
+def marca_de_agua(archivo: UploadFile = File(...), reverso: UploadFile | None = File(None),
+                  destinatario: str = Form(""), finalidad: str = Form(""), fecha: str = Form(""),
+                  intensidad: str = Form("fuerte"), formato: str = Form("auto"), zonas: str = Form(""),
+                  registrar: bool = Form(True), plazo: str = Form("3m")):
+    """Copia con datos tapados y marca de agua, aplanada a imagen. El documento no se guarda;
+    si `registrar`, se anota la entrega (sin la imagen) en el registro de copias."""
+    subidas = _lee_subidas(archivo, reverso)
+    archivos = [(d, e) for d, e, _ in subidas]
     try:
         texto = marca.texto_marca(destinatario, finalidad, fecha)
-        contenido, tipo, ext_salida = marca.genera(datos, ext, texto, intensidad, formato)
+        if registrar and plazo not in registro.PLAZOS_MESES:
+            raise marca.ErrorMarca("Plazo de recordatorio no válido.")
+        paginas = marca.carga(archivos)
+        lista_zonas = marca.valida_zonas(zonas, len(paginas))
+        ref = marca.nueva_ref() if registrar else ""
+        contenido, tipo, ext_salida = marca.genera(archivos, texto, intensidad, formato, lista_zonas, ref,
+                                                   paginas=paginas)
     except marca.ErrorMarca as e:
         raise HTTPException(422, str(e))
     finally:
-        del datos
-    return Response(contenido, media_type=tipo, headers={
-        "Content-Disposition": f'attachment; filename="{marca.nombre_salida(nombre, ext_salida)}"',
-        "Cache-Control": "no-store",
-    })
+        del archivos, subidas[:]
+    cabeceras = {"Cache-Control": "no-store"}
+    if registrar:
+        entrega = marca.fecha_iso(fecha)
+        REGISTRO.anade(ref=ref, destinatario=marca.limpia_campo(destinatario, "Destinatario", 2, 60),
+                       finalidad=marca.limpia_campo(finalidad, "Finalidad", 2, 80), fecha=entrega.isoformat(),
+                       revisar=registro.fecha_revision(entrega, plazo), intensidad=intensidad,
+                       tapado=[z["tipo"] for z in lista_zonas], caras=len(paginas), formato=ext_salida)
+        cabeceras["X-Copia-Ref"] = ref
+    nombre = marca.nombre_salida(Path(archivo.filename or "documento.jpg").name, ext_salida)
+    cabeceras["Content-Disposition"] = f'attachment; filename="{nombre}"'
+    return Response(contenido, media_type=tipo, headers=cabeceras)
+
+
+@app.get("/api/registro", dependencies=[Depends(autentica)])
+def registro_lista():
+    return {"copias": REGISTRO.lista(), "estados": registro.ESTADOS}
+
+
+@app.get("/api/registro.csv", dependencies=[Depends(autentica)])
+def registro_csv():
+    return Response(REGISTRO.csv(), media_type="text/csv; charset=utf-8", headers={
+        "Content-Disposition": f'attachment; filename="copias_entregadas_{time.strftime("%Y%m%d")}.csv"',
+        "Cache-Control": "no-store"})
+
+
+class PeticionCopia(BaseModel):
+    estado: str | None = None
+    notas: str | None = None
+    revisar: str | None = ""     # "" = no cambiar; null = sin recordatorio; "AAAA-MM-DD"
+
+
+def _ref(ref: str) -> str:
+    if not RE_REF.match(ref):
+        raise HTTPException(400, "Referencia no válida")
+    return ref
+
+
+@app.patch("/api/registro/{ref}", dependencies=[Depends(autentica)])
+def registro_actualiza(ref: str, p: PeticionCopia):
+    revisar = p.revisar
+    if revisar:
+        try:
+            revisar = marca.fecha_iso(revisar).isoformat()
+        except marca.ErrorMarca as e:
+            raise HTTPException(422, str(e))
+    try:
+        return REGISTRO.actualiza(_ref(ref), estado=p.estado, notas=p.notas, revisar=revisar)
+    except KeyError:
+        raise HTTPException(404, "Copia no encontrada")
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+
+
+@app.delete("/api/registro/{ref}", dependencies=[Depends(autentica)])
+def registro_borra(ref: str):
+    if not REGISTRO.borra(_ref(ref)):
+        raise HTTPException(404, "Copia no encontrada")
+    return {"ok": True}
 
 
 @app.get("/api/conversaciones", dependencies=[Depends(autentica)])

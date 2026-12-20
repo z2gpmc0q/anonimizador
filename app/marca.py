@@ -1,29 +1,43 @@
-"""Marca de agua para copias de documentos de identidad (DNI, NIE, pasaporte…).
+"""Copias del DNI (NIE, pasaporte…) para entregar a terceros: tapar datos y marca de agua.
 
-Escribe «SOLO PARA: destinatario · FINALIDAD: … · fecha» sobre el documento y lo
-aplana a imagen, para que la marca no se pueda quitar editando el PDF. Todo se hace
-en memoria: no se guarda nada en el NAS.
+1. `prepara`: convierte el documento (anverso y reverso, o un PDF) en imágenes y, con
+   el OCR, propone las zonas que conviene tapar (número de soporte, también donde se
+   repite en la zona de códigos; equipo de expedición; nombre de los padres; firma).
+   El usuario las revisa y ajusta en la web.
+2. `genera`: tapa en negro las zonas elegidas, escribe «SOLO PARA: destinatario ·
+   FINALIDAD: … · fecha» y lo aplana a imagen, para que ni lo tapado ni la marca se
+   puedan quitar editando el archivo.
 
-Dos intensidades:
+Dos intensidades de marca:
 - «fuerte»: mosaico diagonal bien visible. Para enviar a personas (inmobiliaria, gestoría…).
 - «suave»: mosaico muy tenue y espaciado. Para formularios que leen el documento de forma
   automática (OCR), que pueden rechazar una copia muy marcada.
-En las dos, el texto completo va además en una franja AÑADIDA debajo del documento
-(no tapa nada).
+En las dos, el texto completo (con la referencia del registro) va además en una franja
+AÑADIDA debajo del documento (no tapa nada).
 
-Las funciones de texto y validación no necesitan PyMuPDF ni Pillow (se prueban en
-tests/test_basico.py); `genera` los importa al usarse.
+Todo se hace en memoria (y en /tmp, que es RAM, para el OCR): no se guarda el documento.
+Las funciones de texto, validación y propuesta de zonas no necesitan PyMuPDF, Pillow ni
+Tesseract (se prueban en tests/test_basico.py); el resto los importa al usarse.
 """
+import base64
 import io
+import json
 import math
 import re
+import secrets
+import subprocess
+import tempfile
 import unicodedata
 from datetime import date
+from pathlib import Path
 
 EXT_IMAGEN = {".jpg", ".jpeg", ".png", ".tif", ".tiff"}
 EXT_ADMITIDAS = EXT_IMAGEN | {".pdf"}
 MAX_PAGINAS = 10          # una copia de DNI son 1-2 páginas
+MAX_PAGINAS_JPG = 2       # en JPG se apilan las caras una debajo de otra
+MAX_ZONAS = 40
 MAX_LADO_PX = 2400        # resolución de salida (lado mayor); de sobra para leer un DNI
+LADO_PREVIA_PX = 1200     # vista previa que se manda al navegador para ajustar las zonas
 DPI_PDF = 200
 ANGULO = -30              # grados; negativo = texto subiendo hacia la derecha
 
@@ -34,10 +48,30 @@ INTENSIDADES = {
 }
 ROJO = (0.72, 0.09, 0.09)
 
+# Qué zonas tapa cada modo (criterio de la AEPD: soporte y equipo de expedición; además,
+# lo que casi ningún trámite necesita: firma y nombre de los padres)
+TIPOS_ZONA = {
+    "soporte": "Nº de soporte",
+    "equipo": "Equipo de expedición",
+    "firma": "Firma",
+    "padres": "Nombre de los padres",
+    "manual": "Zona añadida",
+}
+MODOS = {
+    "minimo": {"soporte", "equipo"},
+    "recomendado": {"soporte", "equipo", "firma", "padres"},
+    "manual": set(),
+}
+ALFABETO_REF = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"   # sin 0/O ni 1/I: se dicta sin dudas
+
 
 class ErrorMarca(Exception):
     pass
 
+
+# ---------------------------------------------------------------------------
+# Texto de la marca y validación
+# ---------------------------------------------------------------------------
 
 def _limpia(valor: str, campo: str, minimo: int, maximo: int) -> str:
     v = " ".join((valor or "").split())
@@ -52,10 +86,14 @@ def _limpia(valor: str, campo: str, minimo: int, maximo: int) -> str:
     return v
 
 
-def fecha_es(valor: str) -> str:
-    """'2026-12-20' (campo de fecha del navegador) o '20/12/2026' → '20/12/2026'."""
+def limpia_campo(valor: str, campo: str, minimo: int, maximo: int) -> str:
+    return _limpia(valor, campo, minimo, maximo)
+
+
+def fecha_iso(valor: str) -> date:
+    """'2026-12-20' (campo de fecha del navegador) o '20/12/2026' → date."""
     v = (valor or "").strip()
-    m = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", v) or None
+    m = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", v)
     if m:
         a, me, d = map(int, m.groups())
     else:
@@ -64,16 +102,23 @@ def fecha_es(valor: str) -> str:
             raise ErrorMarca("Fecha no válida.")
         d, me, a = map(int, m.groups())
     try:
-        f = date(a, me, d)
+        return date(a, me, d)
     except ValueError:
         raise ErrorMarca("Fecha no válida.")
-    return f.strftime("%d/%m/%Y")
+
+
+def fecha_es(valor: str) -> str:
+    return fecha_iso(valor).strftime("%d/%m/%Y")
 
 
 def texto_marca(destinatario: str, finalidad: str, fecha: str) -> str:
     dest = _limpia(destinatario, "Destinatario", 2, 60)
     fin = _limpia(finalidad, "Finalidad", 2, 80)
     return f"SOLO PARA: {dest} · FINALIDAD: {fin} · {fecha_es(fecha)}"
+
+
+def nueva_ref() -> str:
+    return "".join(secrets.choice(ALFABETO_REF) for _ in range(6))
 
 
 def nombre_salida(original: str, ext: str) -> str:
@@ -83,46 +128,240 @@ def nombre_salida(original: str, ext: str) -> str:
     return f"{base}_marca.{ext}"
 
 
+def valida_zonas(texto_json: str, paginas: int) -> list[dict]:
+    """Zonas que llegan de la web: [{pagina, x, y, w, h, tipo}] en fracciones (0-1) de la página."""
+    if not (texto_json or "").strip():
+        return []
+    try:
+        zonas = json.loads(texto_json)
+    except ValueError:
+        raise ErrorMarca("Zonas no válidas.")
+    if not isinstance(zonas, list) or len(zonas) > MAX_ZONAS:
+        raise ErrorMarca("Zonas no válidas.")
+    salida = []
+    for z in zonas:
+        try:
+            p = int(z["pagina"])
+            x, y, w, h = (float(z[k]) for k in ("x", "y", "w", "h"))
+        except (KeyError, TypeError, ValueError):
+            raise ErrorMarca("Zonas no válidas.")
+        if not 0 <= p < paginas or not all(math.isfinite(v) for v in (x, y, w, h)):
+            raise ErrorMarca("Zonas no válidas.")
+        x0, y0 = max(0.0, min(1.0, x)), max(0.0, min(1.0, y))
+        x1, y1 = max(0.0, min(1.0, x + w)), max(0.0, min(1.0, y + h))
+        if x1 - x0 < 0.003 or y1 - y0 < 0.003:
+            continue
+        tipo = z.get("tipo") if z.get("tipo") in TIPOS_ZONA else "manual"
+        salida.append({"pagina": p, "x": x0, "y": y0, "w": x1 - x0, "h": y1 - y0, "tipo": tipo})
+    return salida
+
+
 # ---------------------------------------------------------------------------
-# Dibujo (PyMuPDF + Pillow)
+# Propuesta de zonas a partir del OCR (lógica pura: palabras con su caja en píxeles)
 # ---------------------------------------------------------------------------
 
-def _paginas_como_imagen(datos: bytes, ext: str):
-    """Devuelve [(pixmap RGB, ancho de página en puntos)] con el lado mayor ≤ MAX_LADO_PX."""
+RE_SOPORTE = re.compile(r"[A-Z]{3}\d{6}")
+RE_EQUIPO = re.compile(r"\d{5}[A-Z0-9]{1,5}")
+RE_MRZ = re.compile(r"^[I1l][DO0][E£][S5$][P]")   # «IDESP», tolerando fallos típicos del OCR
+
+
+def _norm(t: str) -> str:
+    t = unicodedata.normalize("NFKD", t).encode("ascii", "ignore").decode().upper()
+    return re.sub(r"[^A-Z0-9/<]", "", t)
+
+
+def lee_tsv(tsv: str) -> list[dict]:
+    """Palabras de la salida TSV de Tesseract: {texto, x, y, w, h, linea}."""
+    palabras = []
+    for fila in tsv.splitlines()[1:]:
+        c = fila.split("\t")
+        if len(c) < 12 or c[0] != "5" or not c[11].strip():
+            continue
+        palabras.append({"texto": c[11].strip(), "x": int(c[6]), "y": int(c[7]), "w": int(c[8]), "h": int(c[9]),
+                         "linea": (int(c[2]), int(c[3]), int(c[4]))})
+    return palabras
+
+
+def _caja(ps: list[dict]) -> tuple[float, float, float, float]:
+    x0 = min(p["x"] for p in ps)
+    y0 = min(p["y"] for p in ps)
+    x1 = max(p["x"] + p["w"] for p in ps)
+    y1 = max(p["y"] + p["h"] for p in ps)
+    return x0, y0, x1, y1
+
+
+def _trozo(p: dict, desde: int, hasta: int, largo: int) -> dict:
+    """Parte de una palabra (caracteres desde-hasta), repartiendo su ancho por igual."""
+    ancho = p["w"] / max(1, largo)
+    return {**p, "x": round(p["x"] + desde * ancho), "w": max(1, round((hasta - desde) * ancho))}
+
+
+def _resto_linea(palabras: list[dict], etiqueta: dict) -> list[dict]:
+    """Palabras a la derecha de la etiqueta en su línea; si no hay, las de la línea de debajo."""
+    derecha = [p for p in palabras if p["linea"] == etiqueta["linea"] and p["x"] > etiqueta["x"] + etiqueta["w"] / 2
+               and p is not etiqueta]
+    if derecha:
+        return derecha
+    debajo = [p for p in palabras if 0 < p["y"] - (etiqueta["y"] + etiqueta["h"]) < 2.5 * etiqueta["h"]
+              and p["x"] + p["w"] > etiqueta["x"] - etiqueta["h"]]
+    if not debajo:
+        return []
+    primera = min(debajo, key=lambda p: p["y"])["linea"]
+    return [p for p in debajo if p["linea"] == primera]
+
+
+def propone_zonas(palabras: list[dict], ancho: int, alto: int) -> list[dict]:
+    """Zonas a tapar (en píxeles) a partir de las palabras del OCR de una página."""
+    zonas: list[tuple[str, tuple]] = []
+    soportes: set[str] = set()
+
+    for p in palabras:
+        t = _norm(p["texto"])
+        # Número de soporte: 3 letras + 6 cifras (DNI 3.0 y 4.0), con o sin etiqueta
+        for m in RE_SOPORTE.finditer(t):
+            if not RE_MRZ.match(t):
+                soportes.add(m.group(0))
+                zonas.append(("soporte", _caja([_trozo(p, m.start(), m.end(), len(t))])))
+        # Zona de códigos: «IDESP» + soporte (9) + dígito de control → caracteres 5-15
+        if RE_MRZ.match(t) and len(t) >= 15:
+            zonas.append(("soporte", _caja([_trozo(p, 5, 15, len(t))])))
+
+    for p in palabras:
+        t = _norm(p["texto"])
+        # El soporte que ya se conoce, repetido en otra palabra (zona de códigos mal leída)
+        for s in soportes:
+            i = t.find(s)
+            if i >= 0 and RE_MRZ.match(t):
+                zonas.append(("soporte", _caja([_trozo(p, i, i + len(s) + 1, len(t))])))
+        if "SOPORT" in t:
+            resto = [q for q in _resto_linea(palabras, p) if RE_SOPORTE.search(_norm(q["texto"]))] \
+                or _resto_linea(palabras, p)
+            if resto:
+                zonas.append(("soporte", _caja(resto)))
+        elif t.startswith("EQUIPO"):
+            resto = _resto_linea(palabras, p)
+            valor = [q for q in resto if RE_EQUIPO.fullmatch(_norm(q["texto"]))]
+            if valor or resto:
+                zonas.append(("equipo", _caja(valor or resto[:2])))
+        elif t.startswith("HIJO"):
+            resto = [q for q in _resto_linea(palabras, p) if _norm(q["texto"]) not in {"DE", "A", "/A", "DE:"}]
+            if resto:
+                zonas.append(("padres", _caja(resto)))
+        elif t in {"FIRMA", "SIGNATURA", "SIGNATURE"}:
+            # La firma no es texto: se propone un recuadro junto a la etiqueta; el usuario lo ajusta
+            x0, y0, x1, y1 = _caja([p])
+            hl = y1 - y0
+            zonas.append(("firma", (x0, y0, min(ancho, x0 + max(8 * (x1 - x0), 12 * hl)), min(alto, y1 + 3.5 * hl))))
+        for m in RE_EQUIPO.finditer(t):
+            if t.startswith("EQUIPO") or RE_MRZ.match(t) or RE_SOPORTE.fullmatch(t):
+                continue
+            # Valor del equipo suelto, sin etiqueta leída: solo si hay una etiqueta EQUIPO cerca
+            if any(_norm(q["texto"]).startswith("EQUIPO") and abs(q["y"] - p["y"]) < 3 * p["h"] for q in palabras):
+                zonas.append(("equipo", _caja([_trozo(p, m.start(), m.end(), len(t))])))
+
+    # Margen alrededor; las cajas del mismo tipo que se solapan se unen en una
+    cajas: list[list] = []
+    for tipo, (x0, y0, x1, y1) in zonas:
+        m = max(3.0, 0.18 * (y1 - y0))
+        c = [tipo, max(0, x0 - m), max(0, y0 - m), min(ancho, x1 + m), min(alto, y1 + m)]
+        for o in cajas:
+            if o[0] == tipo and _solapan(o[1:], c[1:]):
+                o[1:] = [min(o[1], c[1]), min(o[2], c[2]), max(o[3], c[3]), max(o[4], c[4])]
+                break
+        else:
+            cajas.append(c)
+    return [{"tipo": t, "x": x0 / ancho, "y": y0 / alto, "w": (x1 - x0) / ancho, "h": (y1 - y0) / alto}
+            for t, x0, y0, x1, y1 in cajas]
+
+
+def _solapan(a, b) -> bool:
+    """True si la intersección cubre al menos la mitad de la caja más pequeña."""
+    ix = max(0, min(a[2], b[2]) - max(a[0], b[0]))
+    iy = max(0, min(a[3], b[3]) - max(a[1], b[1]))
+    menor = min((a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1]))
+    return menor > 0 and ix * iy >= 0.5 * menor
+
+
+# ---------------------------------------------------------------------------
+# Imágenes (PyMuPDF + Pillow + Tesseract)
+# ---------------------------------------------------------------------------
+
+def carga(archivos: list[tuple[bytes, str]]):
+    """[(datos, extensión)] → [(pixmap RGB, ancho de página en puntos)], lado mayor ≤ MAX_LADO_PX.
+
+    Admite una o varias imágenes (anverso, reverso) o un único PDF.
+    """
     import fitz
     from PIL import Image, ImageOps
 
-    if ext in EXT_IMAGEN:
+    if not archivos:
+        raise ErrorMarca("Falta el documento.")
+    for _, ext in archivos:
+        if ext not in EXT_ADMITIDAS:
+            raise ErrorMarca(f"Formato no admitido ({ext}). Usa PDF, JPG, PNG o TIFF.")
+    if any(ext == ".pdf" for _, ext in archivos) and len(archivos) > 1:
+        raise ErrorMarca("Con un PDF, sube solo ese archivo (con las dos caras dentro).")
+
+    paginas = []
+    for datos, ext in archivos:
+        if ext in EXT_IMAGEN:
+            try:
+                with Image.open(io.BytesIO(datos)) as im:
+                    im = ImageOps.exif_transpose(im)        # fotos del móvil: orientación correcta
+                    im = im.convert("RGB")
+                    im.thumbnail((MAX_LADO_PX, MAX_LADO_PX))
+                    buf = io.BytesIO()
+                    im.save(buf, "PNG")                     # se vuelve a codificar: sin EXIF
+            except Exception:
+                raise ErrorMarca("No se puede leer la imagen.")
+            pix = fitz.Pixmap(buf.getvalue())
+            paginas.append((pix, min(595.0, pix.width * 72 / 150)))
+            continue
         try:
-            with Image.open(io.BytesIO(datos)) as im:
-                im = ImageOps.exif_transpose(im)        # fotos del móvil: orientación correcta
-                im = im.convert("RGB")
-                im.thumbnail((MAX_LADO_PX, MAX_LADO_PX))
-                buf = io.BytesIO()
-                im.save(buf, "PNG")                     # se vuelve a codificar: sin EXIF
+            doc = fitz.open(stream=datos, filetype="pdf")
         except Exception:
-            raise ErrorMarca("No se puede leer la imagen.")
-        pix = fitz.Pixmap(buf.getvalue())
-        return [(pix, min(595.0, pix.width * 72 / 150))]
-
-    try:
-        doc = fitz.open(stream=datos, filetype="pdf")
-    except Exception:
-        raise ErrorMarca("No se puede leer el PDF.")
-    with doc:
-        if doc.needs_pass:
-            raise ErrorMarca("El PDF está protegido con contraseña.")
-        if doc.page_count > MAX_PAGINAS:
-            raise ErrorMarca(f"Demasiadas páginas ({doc.page_count}); el máximo es {MAX_PAGINAS}.")
-        salida = []
-        for p in doc:
-            zoom = min(DPI_PDF / 72, MAX_LADO_PX / max(p.rect.width, p.rect.height))
-            salida.append((p.get_pixmap(matrix=fitz.Matrix(zoom, zoom), alpha=False), p.rect.width))
-        return salida
+            raise ErrorMarca("No se puede leer el PDF.")
+        with doc:
+            if doc.needs_pass:
+                raise ErrorMarca("El PDF está protegido con contraseña.")
+            if doc.page_count > MAX_PAGINAS:
+                raise ErrorMarca(f"Demasiadas páginas ({doc.page_count}); el máximo es {MAX_PAGINAS}.")
+            for p in doc:
+                zoom = min(DPI_PDF / 72, MAX_LADO_PX / max(p.rect.width, p.rect.height))
+                paginas.append((p.get_pixmap(matrix=fitz.Matrix(zoom, zoom), alpha=False), p.rect.width))
+    return paginas
 
 
-def _marca_pagina(pix, texto: str, intensidad: str):
-    """Dibuja la marca sobre una imagen y la devuelve aplanada (pixmap)."""
+def _ocr(pix) -> list[dict]:
+    """Palabras con su posición (Tesseract, modo texto disperso: va bien en tarjetas)."""
+    with tempfile.TemporaryDirectory(prefix="marca_") as d:
+        ruta = Path(d) / "p.png"
+        pix.save(str(ruta))
+        r = subprocess.run(["tesseract", str(ruta), "stdout", "-l", "spa+eng", "--psm", "11", "tsv"],
+                           capture_output=True, text=True, timeout=120)
+    if r.returncode != 0:
+        return []
+    return lee_tsv(r.stdout)
+
+
+def prepara(archivos: list[tuple[bytes, str]]) -> list[dict]:
+    """Vista previa de cada página y zonas propuestas, para ajustarlas en la web."""
+    import fitz
+
+    salida = []
+    for pix, _ in carga(archivos):
+        zonas = propone_zonas(_ocr(pix), pix.width, pix.height)
+        escala = min(1.0, LADO_PREVIA_PX / max(pix.width, pix.height))
+        previa = fitz.Pixmap(pix, round(pix.width * escala), round(pix.height * escala), None) if escala < 1 else pix
+        salida.append({
+            "imagen": "data:image/jpeg;base64," + base64.b64encode(previa.tobytes("jpg", jpg_quality=82)).decode(),
+            "ancho": pix.width, "alto": pix.height, "zonas": zonas,
+        })
+    return salida
+
+
+def _marca_pagina(pix, texto: str, intensidad: str, zonas: list[dict], ref: str):
+    """Tapa las zonas, dibuja la marca sobre la imagen y la devuelve aplanada (pixmap)."""
     import fitz
 
     tam_rel, opacidad, sep = INTENSIDADES[intensidad]
@@ -133,6 +372,11 @@ def _marca_pagina(pix, texto: str, intensidad: str):
     doc = fitz.open()
     pagina = doc.new_page(width=w, height=h + franja)          # 1 punto = 1 píxel
     pagina.insert_image(fitz.Rect(0, 0, w, h), pixmap=pix)
+
+    # Zonas tapadas: rectángulos negros; al aplanar, lo de debajo desaparece de verdad
+    for z in zonas:
+        pagina.draw_rect(fitz.Rect(z["x"] * w, z["y"] * h, (z["x"] + z["w"]) * w, (z["y"] + z["h"]) * h),
+                         color=None, fill=(0, 0, 0), width=0)
 
     # Mosaico diagonal: filas desplazadas al tresbolillo, giradas alrededor del centro
     fs = max(10.0, w * tam_rel)
@@ -156,7 +400,7 @@ def _marca_pagina(pix, texto: str, intensidad: str):
 
     # Franja añadida debajo (tapa el mosaico que sobresale, no el documento)
     pagina.draw_rect(fitz.Rect(0, h, w, h + franja), color=None, fill=ROJO, width=0)
-    linea = texto + " · Copia no válida para otro uso"
+    linea = texto + (f" · Ref. {ref}" if ref else "") + " · Copia no válida para otro uso"
     fs_f = franja * 0.5
     ancho = fuente.text_length(linea, fontsize=fs_f)
     if ancho > w - franja * 0.6:
@@ -170,28 +414,47 @@ def _marca_pagina(pix, texto: str, intensidad: str):
     return plano
 
 
-def genera(datos: bytes, ext: str, texto: str, intensidad: str = "fuerte",
-           formato: str = "auto") -> tuple[bytes, str, str]:
+def _apila_jpg(pixmaps) -> bytes:
+    """Caras una debajo de otra, al mismo ancho, en un solo JPG (sin EXIF)."""
+    from PIL import Image
+
+    imgs = [Image.frombytes("RGB", (p.width, p.height), p.samples) for p in pixmaps]
+    ancho = max(i.width for i in imgs)
+    imgs = [i if i.width == ancho else i.resize((ancho, round(i.height * ancho / i.width))) for i in imgs]
+    hueco = round(ancho * 0.02)
+    lienzo = Image.new("RGB", (ancho, sum(i.height for i in imgs) + hueco * (len(imgs) - 1)), (255, 255, 255))
+    y = 0
+    for i in imgs:
+        lienzo.paste(i, (0, y))
+        y += i.height + hueco
+    buf = io.BytesIO()
+    lienzo.save(buf, "JPEG", quality=88)
+    return buf.getvalue()
+
+
+def genera(archivos: list[tuple[bytes, str]], texto: str, intensidad: str = "fuerte", formato: str = "auto",
+           zonas: list[dict] | None = None, ref: str = "", paginas=None) -> tuple[bytes, str, str]:
     """Devuelve (contenido, tipo MIME, extensión). Nada se escribe en disco."""
     import fitz
 
-    ext = ext.lower()
-    if ext not in EXT_ADMITIDAS:
-        raise ErrorMarca(f"Formato no admitido ({ext}). Usa PDF, JPG, PNG o TIFF.")
     if intensidad not in INTENSIDADES:
         raise ErrorMarca("Intensidad no válida.")
     if formato == "auto":
-        formato = "jpg" if ext in EXT_IMAGEN else "pdf"
+        formato = "pdf" if any(ext == ".pdf" for _, ext in archivos) else "jpg"
     if formato not in ("jpg", "pdf"):
         raise ErrorMarca("Formato de salida no válido.")
 
-    paginas = _paginas_como_imagen(datos, ext)
-    if formato == "jpg" and len(paginas) > 1:
+    paginas = paginas if paginas is not None else carga(archivos)
+    if formato == "jpg" and len(paginas) > MAX_PAGINAS_JPG:
         raise ErrorMarca(f"El documento tiene {len(paginas)} páginas: descárgalo como PDF.")
 
-    planas = [(_marca_pagina(pix, texto, intensidad), ancho_pt) for pix, ancho_pt in paginas]
+    zonas = zonas or []
+    planas = [(_marca_pagina(pix, texto, intensidad, [z for z in zonas if z["pagina"] == n], ref), ancho_pt)
+              for n, (pix, ancho_pt) in enumerate(paginas)]
     if formato == "jpg":
-        return planas[0][0].tobytes("jpg", jpg_quality=88), "image/jpeg", "jpg"
+        if len(planas) == 1:
+            return planas[0][0].tobytes("jpg", jpg_quality=88), "image/jpeg", "jpg"
+        return _apila_jpg([p for p, _ in planas]), "image/jpeg", "jpg"
 
     salida = fitz.open()
     for pix, ancho_pt in planas:

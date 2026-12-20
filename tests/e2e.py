@@ -50,6 +50,8 @@ def comprueba(cond, texto):
     print(("  OK   " if cond else "  FALLO ") + texto)
     if not cond:
         fallos.append(texto)
+        if os.environ.get("GITHUB_ACTIONS") or os.environ.get("SALIDA"):
+            print(f"::error title=e2e::{texto[:900]}")   # aparece como anotación en GitHub
 
 
 def espera_salud():
@@ -277,9 +279,92 @@ cuerpo, tipo = multipart(FIX / "foto_movil.jpg", campos)
 st, _ = peticion("POST", "/api/marca", cuerpo, tipo, auth=False)
 comprueba(st == 401, "marca de agua sin credenciales → 401")
 
+print("\n[Copia del DNI: zonas a tapar y registro]")
+
+
+def multipart_varios(archivos: dict, campos: dict):
+    lim = uuid.uuid4().hex
+    partes = [f'--{lim}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode() for k, v in campos.items()]
+    for nombre, ruta in archivos.items():
+        partes.append(f'--{lim}\r\nContent-Disposition: form-data; name="{nombre}"; filename="{ruta.name}"\r\n'
+                      f"Content-Type: application/octet-stream\r\n\r\n".encode() + ruta.read_bytes() + b"\r\n")
+    partes.append(f"--{lim}--\r\n".encode())
+    return b"".join(partes), f"multipart/form-data; boundary={lim}"
+
+
+caras = {"archivo": FIX / "dni_anverso.png", "reverso": FIX / "dni_reverso.png"}
+cuerpo, tipo = multipart_varios(caras, {})
+st, prep = peticion("POST", "/api/marca/preparar", cuerpo, tipo)
+comprueba(st == 200 and len(prep.get("paginas", [])) == 2 if isinstance(prep, dict) else False,
+          f"preparar: dos caras con vista previa {'' if st == 200 else prep}")
+zonas = []
+if st == 200:
+    por_cara = [sorted({z["tipo"] for z in p["zonas"]}) for p in prep["paginas"]]
+    print("  INFO  zonas propuestas por cara:", por_cara)
+    comprueba(prep["paginas"][0]["imagen"].startswith("data:image/jpeg;base64,"), "la vista previa es una imagen")
+    comprueba({"soporte", "firma"} <= set(por_cara[0]), "anverso: propone tapar soporte y firma")
+    comprueba({"soporte", "equipo", "padres"} <= set(por_cara[1]),
+              "reverso: propone tapar equipo, padres y el soporte de la zona de códigos")
+    zonas = [{**z, "pagina": i} for i, p in enumerate(prep["paginas"]) for z in p["zonas"]
+             if z["tipo"] in prep["modos"]["recomendado"]]
+campos_dni = {"destinatario": "Inmobiliaria Ejemplo SL", "finalidad": "Contrato de alquiler", "fecha": "2026-12-20",
+              "intensidad": "suave", "formato": "auto", "zonas": json.dumps(zonas), "registrar": "true", "plazo": "3m"}
+cuerpo, tipo = multipart_varios(caras, campos_dni)
+req = urllib.request.Request(BASE + "/api/marca", data=cuerpo, method="POST",
+                             headers={"Authorization": AUTH, "Content-Type": tipo})
+ref, copia = None, b""
+try:
+    with urllib.request.urlopen(req, timeout=600) as r:
+        copia, ref = r.read(), r.headers.get("X-Copia-Ref")
+except urllib.error.HTTPError as e:
+    print("  INFO ", e.code, e.read()[:300])
+comprueba(copia[:3] == b"\xff\xd8\xff" and bool(ref), f"copia de las dos caras en un JPG, con referencia {ref}")
+if copia:
+    if SALIDA:
+        (SALIDA / "dni_tapado_suave.jpg").write_bytes(copia)
+    # Se pasa la copia por el OCR del propio anonimizador: lo tapado no debe poder leerse
+    tmp = Path("/tmp/copia_dni.jpg")
+    tmp.write_bytes(copia)
+    cuerpo, tipo = multipart(tmp, {"terminos": "", "idioma": "es", "nombre_conversacion": "Prueba CI",
+                                   "conversacion": conv1 if "conv1" in globals() else ""})
+    st, leido = peticion("POST", "/api/analizar", cuerpo, tipo)
+    texto = leido.get("texto", "") if isinstance(leido, dict) else ""
+    plano = texto.upper().replace(" ", "")
+    comprueba(st == 200 and "EJEMPLO" in plano, "la copia se sigue leyendo (OCR)")
+    comprueba("ABC123456" not in plano and "08001X1" not in plano, "soporte y equipo tapados: el OCR no los lee")
+    comprueba("JOSE" not in plano and "MARIA" not in plano, "nombre de los padres tapado")
+    comprueba("00000000T" in plano, "el número de DNI sigue visible")
+st, reg = peticion("GET", "/api/registro")
+entrada = next((c for c in reg.get("copias", []) if c["ref"] == ref), None) if isinstance(reg, dict) else None
+comprueba(entrada is not None and entrada["destinatario"] == "Inmobiliaria Ejemplo SL" and entrada["caras"] == 2
+          and "soporte" in entrada["tapado"] and entrada["revisar"] == "2027-03-20" and entrada["estado"] == "entregada",
+          "la entrega queda en el registro (sin la imagen) con recordatorio a 3 meses")
+if ref:
+    st, c = peticion("PATCH", f"/api/registro/{ref}", json.dumps({"estado": "borrado_solicitado"}).encode(),
+                     "application/json")
+    comprueba(st == 200 and c["estado"] == "borrado_solicitado", "marcar «borrado solicitado»")
+    st, csv = peticion("GET", "/api/registro.csv", crudo=True)
+    comprueba(st == 200 and ref.encode() in csv and "Borrado solicitado".encode() in csv, "exportar el registro en CSV")
+    st, _ = peticion("DELETE", f"/api/registro/{ref}")
+    st2, _ = peticion("DELETE", f"/api/registro/{ref}")
+    comprueba(st == 200 and st2 == 404, "quitar del registro")
+cuerpo, tipo = multipart_varios({"archivo": FIX / "dni_anverso.png"}, {**campos_dni, "registrar": "false", "zonas": ""})
+req = urllib.request.Request(BASE + "/api/marca", data=cuerpo, method="POST",
+                             headers={"Authorization": AUTH, "Content-Type": tipo})
+with urllib.request.urlopen(req, timeout=600) as r:
+    comprueba(r.status == 200 and r.headers.get("X-Copia-Ref") is None, "sin «registrar» no se anota ni lleva referencia")
+st, reg = peticion("GET", "/api/registro")
+# Las pruebas de marca de agua de arriba también se anotan (registrar es lo predeterminado): se quitan
+for c in reg.get("copias", []):
+    peticion("DELETE", f"/api/registro/{c['ref']}")
+st, reg = peticion("GET", "/api/registro")
+comprueba(st == 200 and reg["copias"] == [], "registro vacío al terminar")
+st, _ = peticion("GET", "/api/registro", auth=False)
+comprueba(st == 401, "registro sin credenciales → 401")
+
 print("\n[Limpieza]")
 st, t = peticion("GET", "/api/conversaciones")
-comprueba(st == 200 and len(t) == 1 and len(t[0]["documentos"]) == 3, "una conversación con 3 documentos")
+comprueba(st == 200 and len(t) == 1 and len(t[0]["documentos"]) == 4, "una conversación con 4 documentos")
 for c in t:
     st, _ = peticion("DELETE", f"/api/conversaciones/{c['id']}")
 comprueba(st == 200, "borrar conversación")

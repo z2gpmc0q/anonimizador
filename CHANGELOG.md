@@ -1,5 +1,22 @@
 # Versiones
 
+## v1.6.0 — 20/12/2026
+
+La pestaña **Marca de agua** pasa a ser **Copia DNI**: tapar datos, marca de agua y registro de entregas.
+
+- **Tapar datos antes de entregar la copia.** Sube el anverso y, si es otra foto, el reverso (o un PDF con las dos caras). Con el OCR, la app propone qué tapar según el modo:
+  - **Mínimo**: número de soporte y equipo de expedición (criterio de la AEPD). El soporte se tapa también donde se repite, en la zona de códigos del reverso.
+  - **Recomendado** (por defecto): además, la firma y el nombre de los padres.
+  - **Manual**: solo lo que añadas tú.
+- **Vista previa editable**: cada recuadro se mueve arrastrándolo, cambia de tamaño con el círculo amarillo y se quita con la ×. «Añadir zona» tapa cualquier otra cosa (foto, domicilio…). La app avisa de lo que no ha encontrado para que lo añadas a mano.
+- Lo tapado se **aplana** con la marca de agua: no se puede recuperar editando el archivo. Las dos caras salen en un solo JPG (una debajo de otra) o en un PDF de dos páginas.
+- **Registro de copias entregadas**: cada copia se anota (sin la imagen) con destinatario, finalidad, fecha, datos tapados y una **referencia** de 6 caracteres que va impresa en la franja roja. Si una copia aparece donde no debe, la referencia dice de dónde salió.
+  - **Recordatorio** para pedir el borrado (1, 3, 6 o 12 meses, o ninguno); la pestaña muestra cuántas copias ya tocan.
+  - **Pedir borrado** copia una solicitud de supresión (art. 17 RGPD) lista para pegar en un correo y marca la copia como «Borrado solicitado»; después, «Borrado confirmado».
+  - **Exportar (CSV)** para tener una copia del registro fuera del NAS.
+- Nuevas rutas: `POST /api/marca/preparar`, `GET /api/registro`, `GET /api/registro.csv`, `PATCH` y `DELETE /api/registro/{ref}`. `POST /api/marca` admite `reverso`, `zonas`, `registrar` y `plazo`.
+- Pruebas: una tarjeta de identidad ficticia (anverso y reverso); se comprueba que se proponen las zonas y, pasando la copia por el OCR, que lo tapado no se puede leer y el número de DNI sí.
+
 ## v1.5.0 — 20/12/2026
 
 Nueva pestaña **Marca de agua** para las copias del DNI, NIE o pasaporte que entregas a terceros.
