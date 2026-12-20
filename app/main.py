@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel
 
-from . import pipeline, reglas, seudo
+from . import marca, pipeline, reglas, seudo
 from .detector import Detector
 
 USUARIO = os.environ.get("ANON_USER", "")
@@ -334,6 +334,30 @@ def descargar(job: str, fichero: str):
     base = Path(_lee(d, "info.json")["nombre"]).stem
     sufijo = "_anonimizado.pdf" if fichero.endswith(".pdf") else "_anonimizado.txt"
     return FileResponse(d / fichero, filename=base + sufijo)
+
+
+@app.post("/api/marca", dependencies=[Depends(autentica)])
+def marca_de_agua(archivo: UploadFile = File(...), destinatario: str = Form(""), finalidad: str = Form(""),
+                  fecha: str = Form(""), intensidad: str = Form("fuerte"), formato: str = Form("auto")):
+    """Copia con marca de agua, aplanada a imagen. Se genera en memoria y no se guarda en el NAS."""
+    nombre = Path(archivo.filename or "documento.jpg").name
+    ext = Path(nombre).suffix.lower()
+    if ext not in marca.EXT_ADMITIDAS:
+        raise HTTPException(415, f"Formato no admitido ({ext}). Usa PDF, JPG, PNG o TIFF.")
+    datos = archivo.file.read(MAX_BYTES + 1)
+    if len(datos) > MAX_BYTES:
+        raise HTTPException(413, "Archivo demasiado grande")
+    try:
+        texto = marca.texto_marca(destinatario, finalidad, fecha)
+        contenido, tipo, ext_salida = marca.genera(datos, ext, texto, intensidad, formato)
+    except marca.ErrorMarca as e:
+        raise HTTPException(422, str(e))
+    finally:
+        del datos
+    return Response(contenido, media_type=tipo, headers={
+        "Content-Disposition": f'attachment; filename="{marca.nombre_salida(nombre, ext_salida)}"',
+        "Cache-Control": "no-store",
+    })
 
 
 @app.get("/api/conversaciones", dependencies=[Depends(autentica)])

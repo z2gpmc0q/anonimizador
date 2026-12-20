@@ -100,7 +100,7 @@ details.opciones summary { cursor: pointer; color: var(--gris); font-size: 15px;
 .campos { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 14px; }
 .campos .ancho { grid-column: 1 / -1; }
 label.campo { display: grid; gap: 6px; font-size: 14px; color: var(--gris); }
-select, input[type=text], textarea { width: 100%; background: var(--papel); border: 1px solid var(--linea); border-radius: 8px; padding: 9px 11px; color: var(--tinta); }
+select, input[type=text], input[type=date], textarea { width: 100%; background: var(--papel); border: 1px solid var(--linea); border-radius: 8px; padding: 9px 11px; color: var(--tinta); }
 textarea { resize: vertical; }
 
 /* ===== Botones ===== */
@@ -195,6 +195,16 @@ body.con-barra main { padding-bottom: 140px; }
 .bloque { margin-top: 26px; padding-top: 20px; border-top: 1px solid var(--linea); }
 .bloque h3 { margin: 0 0 4px; font-size: 17px; }
 
+/* ===== Marca de agua ===== */
+.intensidad { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.intensidad label { display: grid; grid-template-columns: 22px 1fr; gap: 2px 8px; align-items: start; cursor: pointer;
+  border: 1px solid var(--linea); border-radius: var(--r); padding: 10px 12px; background: var(--papel); color: var(--tinta); }
+.intensidad label:has(input:checked) { border-color: var(--tinta); box-shadow: 0 0 0 1px var(--tinta); }
+.intensidad input { width: 18px; height: 18px; margin: 3px 0 0; accent-color: var(--tinta); }
+.intensidad small { grid-column: 2; color: var(--gris); font-size: 13.5px; line-height: 1.4; }
+.vista-marca { margin-top: 18px; }
+.vista-marca img { display: block; max-width: 100%; border: 1px solid var(--linea); border-radius: 10px; }
+
 /* ===== Listas ===== */
 .listas { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
 .listas textarea { min-height: 340px; font-size: 14px; line-height: 1.5; }
@@ -208,13 +218,15 @@ body.con-barra main { padding-bottom: 140px; }
   main { padding: 4px 12px 40px; }
   .hoja { padding: 18px 16px; border-radius: 12px; }
   h2 { font-size: 20px; }
+  nav button { padding: 6px 10px; font-size: 13.5px; }
   .pasos li { font-size: 0; }               /* en móvil solo los números */
   .pasos li::before { font-size: 12px; }
   .campos, .listas { grid-template-columns: 1fr; }
   .zona { min-height: 190px; }
   .documento { padding: 16px; font-size: 15.5px; max-height: none; }
   .acciones .btn { flex: 1 1 auto; justify-content: center; }
-  select, input[type=text], textarea { font-size: 16px; }
+  select, input[type=text], input[type=date], textarea { font-size: 16px; }
+  .intensidad { grid-template-columns: 1fr; }
 }
 </style>
 </head>
@@ -223,6 +235,7 @@ body.con-barra main { padding-bottom: 140px; }
   <div class="marca"><i aria-hidden="true"></i><span>Anonimizador</span><small id="version" class="version"></small></div>
   <nav aria-label="Secciones">
     <button id="t-doc" class="on" onclick="pestana('doc')">Documento</button>
+    <button id="t-marca" onclick="pestana('marca')">Marca de agua</button>
     <button id="t-list" onclick="pestana('list')">Listas</button>
     <button id="t-salir" onclick="salir()" title="Cerrar la sesión en este dispositivo">Salir</button>
   </nav>
@@ -345,6 +358,56 @@ body.con-barra main { padding-bottom: 140px; }
   <button class="btn discreto" onclick="cerrarSel()" aria-label="Cancelar">✕</button>
 </div>
 
+<!-- ================= MARCA DE AGUA ================= -->
+<div id="p-marca" class="oculto">
+  <section class="hoja">
+    <h2>Marca de agua para copias del DNI</h2>
+    <p class="sub">Escribe para quién y para qué es la copia, y se convierte en imagen para que la marca no se pueda quitar. Se genera al momento y no se guarda nada en el NAS.</p>
+
+    <label class="zona" id="zona-marca" style="min-height:170px">
+      <input type="file" id="archivo-marca" accept=".pdf,.jpg,.jpeg,.png,.tif,.tiff" aria-label="Elegir la copia del documento">
+      <strong id="zona-marca-titulo">Suelta aquí la foto o el PDF del documento</strong>
+      <small id="zona-marca-sub">o púlsalo para elegirlo · PDF, JPG, PNG o TIFF</small>
+    </label>
+
+    <div class="campos" style="margin-top:18px">
+      <label class="campo">Destinatario
+        <input type="text" id="m-dest" maxlength="60" placeholder="Inmobiliaria Ejemplo SL" autocomplete="off"></label>
+      <label class="campo">Finalidad
+        <input type="text" id="m-fin" maxlength="80" placeholder="Contrato de alquiler" autocomplete="off"></label>
+      <label class="campo">Fecha
+        <input type="date" id="m-fecha"></label>
+      <label class="campo">Descargar como
+        <select id="m-formato">
+          <option value="auto">Igual que el original (foto → JPG, PDF → PDF)</option>
+          <option value="jpg">Imagen JPG</option><option value="pdf">PDF</option>
+        </select></label>
+      <div class="campo ancho">Intensidad
+        <div class="intensidad" role="radiogroup">
+          <label><input type="radio" name="m-int" value="fuerte" checked><span>Fuerte</span>
+            <small>Para enviar a personas: inmobiliaria, gestoría, por correo o WhatsApp.</small></label>
+          <label><input type="radio" name="m-int" value="suave"><span>Suave</span>
+            <small>Para webs que leen el DNI automáticamente y podrían rechazar una copia muy marcada.</small></label>
+        </div>
+      </div>
+    </div>
+
+    <div class="acciones">
+      <button class="btn principal" id="b-marca" onclick="generarMarca()" disabled>Generar copia con marca</button>
+      <span class="estado" id="e-marca" role="status"></span>
+    </div>
+    <div id="m-marca"></div>
+
+    <div class="vista-marca oculto" id="vista-marca">
+      <img id="img-marca" alt="Vista previa de la copia con marca de agua">
+      <div class="acciones">
+        <a class="btn principal" id="d-marca" href="#">Descargar</a>
+        <button class="btn discreto" onclick="otraMarca()">Hacer otra copia</button>
+      </div>
+    </div>
+  </section>
+</div>
+
 <!-- ================= LISTAS ================= -->
 <div id="p-list" class="oculto">
   <section class="hoja">
@@ -410,7 +473,7 @@ async function salir() {
 
 /* ---------- Navegación ---------- */
 function pestana(p) {
-  for (const x of ['doc', 'list']) { $('p-' + x).classList.toggle('oculto', x !== p); $('t-' + x).classList.toggle('on', x === p); }
+  for (const x of ['doc', 'marca', 'list']) { $('p-' + x).classList.toggle('oculto', x !== p); $('t-' + x).classList.toggle('on', x === p); }
   if (p === 'list') cargarListas();
 }
 function paso(n) {
@@ -704,6 +767,65 @@ async function terminar() {
   if (conv) { try { await api(`/api/conversaciones/${conv}`, { method: 'DELETE' }); } catch (_) {} }
   reiniciar();
   msg('m-analizar', 'ok', 'Borrado del NAS: el documento, el resultado y la tabla de marcadores.');
+}
+
+/* ---------- Marca de agua ---------- */
+let urlMarca = null;
+const zonaMarca = $('zona-marca');
+['dragenter', 'dragover'].forEach(e => zonaMarca.addEventListener(e, ev => { ev.preventDefault(); zonaMarca.classList.add('encima'); }));
+['dragleave', 'drop'].forEach(e => zonaMarca.addEventListener(e, () => zonaMarca.classList.remove('encima')));
+zonaMarca.addEventListener('drop', ev => { ev.preventDefault(); if (ev.dataTransfer.files[0]) { $('archivo-marca').files = ev.dataTransfer.files; elegidoMarca(); } });
+$('archivo-marca').addEventListener('change', elegidoMarca);
+['m-dest', 'm-fin', 'm-fecha'].forEach(id => $(id).addEventListener('input', listoMarca));
+function hoyISO() { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); }
+$('m-fecha').value = hoyISO();
+function listoMarca() {
+  $('b-marca').disabled = !($('archivo-marca').files[0] && $('m-dest').value.trim().length >= 2
+    && $('m-fin').value.trim().length >= 2 && $('m-fecha').value);
+}
+function elegidoMarca() {
+  const f = $('archivo-marca').files[0];
+  if (f) {
+    $('zona-marca-titulo').innerHTML = `<span class="archivo">📄 ${esc(f.name)}</span>`;
+    $('zona-marca-sub').textContent = `${(f.size / 1048576).toFixed(1)} MB · toca para cambiarlo`;
+  }
+  listoMarca();
+}
+async function generarMarca() {
+  const f = $('archivo-marca').files[0];
+  if (!f) return;
+  const fd = new FormData();
+  fd.append('archivo', f); fd.append('destinatario', $('m-dest').value); fd.append('finalidad', $('m-fin').value);
+  fd.append('fecha', $('m-fecha').value); fd.append('formato', $('m-formato').value);
+  fd.append('intensidad', document.querySelector('input[name="m-int"]:checked').value);
+  $('b-marca').disabled = true; $('e-marca').textContent = 'Generando…'; msg('m-marca');
+  try {
+    const r = await fetch('/api/marca', { method: 'POST', body: fd });
+    if (r.status === 401) { location.replace('/'); return; }
+    if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error(d.detail || `Error ${r.status}`); }
+    const blob = await r.blob();
+    const nombre = (r.headers.get('Content-Disposition') || '').match(/filename="([^"]+)"/)?.[1] || 'copia_marca';
+    if (urlMarca) URL.revokeObjectURL(urlMarca);
+    urlMarca = URL.createObjectURL(blob);
+    const esImagen = blob.type.startsWith('image/');
+    $('img-marca').classList.toggle('oculto', !esImagen);
+    if (esImagen) $('img-marca').src = urlMarca;
+    $('d-marca').href = urlMarca; $('d-marca').download = nombre;
+    $('d-marca').textContent = esImagen ? 'Descargar imagen' : 'Descargar PDF';
+    $('vista-marca').classList.remove('oculto');
+    msg('m-marca', 'ok', esImagen ? 'Copia generada. Compruébala antes de enviarla.'
+      : 'PDF generado. Ábrelo para comprobarlo antes de enviarlo.');
+    $('vista-marca').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+  } catch (e) { msg('m-marca', 'error', esc(e.message)); }
+  finally { $('e-marca').textContent = ''; listoMarca(); }
+}
+function otraMarca() {
+  if (urlMarca) { URL.revokeObjectURL(urlMarca); urlMarca = null; }
+  $('archivo-marca').value = ''; $('img-marca').removeAttribute('src');
+  $('zona-marca-titulo').textContent = 'Suelta aquí la foto o el PDF del documento';
+  $('zona-marca-sub').textContent = 'o púlsalo para elegirlo · PDF, JPG, PNG o TIFF';
+  $('vista-marca').classList.add('oculto'); msg('m-marca'); listoMarca();
+  window.scrollTo({ top: 0 });
 }
 
 /* ---------- Listas ---------- */

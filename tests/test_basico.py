@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app import jpeg, reglas, seudo  # noqa: E402
+from app import jpeg, marca, reglas, seudo  # noqa: E402
 
 
 def _busca(entidad, texto):
@@ -258,6 +258,29 @@ def test_jpeg_sin_metadatos():
     assert jpeg.sin_metadatos(b"no es jpeg") == b"no es jpeg"
     roto = b"\xff\xd8" + exif[:6]
     assert jpeg.sin_metadatos(roto) == roto
+
+
+def test_marca_texto():
+    assert marca.fecha_es("2026-12-20") == "20/12/2026"
+    assert marca.fecha_es("5/1/2027") == "05/01/2027"
+    for mala in ("", "2026-02-30", "20-12-2026", "hoy"):
+        try:
+            marca.fecha_es(mala)
+            raise AssertionError(f"fecha aceptada: {mala!r}")
+        except marca.ErrorMarca:
+            pass
+    t = marca.texto_marca("  Inmobiliaria   Puig i Fills ", "Contrato de alquiler", "2026-12-20")
+    assert t == "SOLO PARA: Inmobiliaria Puig i Fills · FINALIDAD: Contrato de alquiler · 20/12/2026"
+    assert "Gestoría Núñez" in marca.texto_marca("Gestoría Núñez", "Renta 2026", "2026-12-20")
+    for dest, fin in (("", "Alquiler"), ("X", "Alquiler"), ("Banco", "A" * 81), ("Banco 😀", "Alquiler"),
+                      ("Ban\x00co", "Alquiler")):
+        try:
+            marca.texto_marca(dest, fin, "2026-12-20")
+            raise AssertionError(f"aceptado: {dest!r}, {fin!r}")
+        except marca.ErrorMarca:
+            pass
+    assert marca.nombre_salida("DNI Núñez (copia).JPG", "jpg") == "DNI_Nunez_copia_marca.jpg"
+    assert marca.nombre_salida("😀.pdf", "pdf") == "documento_marca.pdf"
 
 
 if __name__ == "__main__":

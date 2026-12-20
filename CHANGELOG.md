@@ -1,5 +1,17 @@
 # Versiones
 
+## v1.5.0 — 20/12/2026
+
+Nueva pestaña **Marca de agua** para las copias del DNI, NIE o pasaporte que entregas a terceros.
+
+- Formulario con **destinatario**, **finalidad** y **fecha** (hoy, editable). Escribe «SOLO PARA: … · FINALIDAD: … · fecha» sobre el documento.
+- Dos intensidades: **Fuerte**, mosaico diagonal bien visible, para enviar a personas (inmobiliaria, gestoría, correo, WhatsApp); **Suave**, mosaico muy tenue y espaciado, para webs que leen el documento automáticamente y podrían rechazar una copia muy marcada.
+- En las dos, el texto completo va también en una **franja roja añadida debajo** del documento: no tapa nada.
+- **Aplanada a imagen**: la marca no se puede quitar editando el PDF. Sale sin EXIF ni metadatos.
+- Admite foto (JPG, PNG, TIFF; respeta la orientación del móvil) o PDF de hasta 10 páginas. Descarga en JPG o PDF.
+- **No se guarda nada en el NAS**: se genera en memoria y se descarga al momento.
+- Nueva ruta `POST /api/marca`. GitHub Actions guarda en cada ejecución unos ejemplos generados (artefacto «ejemplos-marca-de-agua») para revisarlos a ojo.
+
 ## v1.4.2 — 13/12/2026
 
 - **Fotos sin EXIF**: el PDF tachado ya no conserva los metadatos de las fotos JPEG que lleva dentro (ubicación GPS, modelo del móvil, fecha, autor, XMP, IPTC y comentarios). Antes, una foto del móvil los arrastraba al PDF aunque se borraran los metadatos del propio PDF. Se quitan sin recomprimir la imagen: no pierde calidad. Vale también para las fotos incrustadas en PDF digitales.
