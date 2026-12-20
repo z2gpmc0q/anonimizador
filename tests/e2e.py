@@ -5,6 +5,7 @@ Solo usa la biblioteca estándar.
 """
 import base64
 import json
+import os
 import sys
 import time
 import urllib.error
@@ -237,6 +238,44 @@ if a and g:
     comprueba(b"Secreto_EXIF" not in pdf, "el PDF no conserva el EXIF ni el comentario de la foto")
     comprueba(b"Exif\x00\x00" not in pdf, "el PDF no lleva ningún bloque EXIF")
     comprueba("NOTA DE MANTENIMIENTO" in g["texto"].upper(), "la imagen sigue legible para el OCR tras limpiarla")
+
+print("\n[Marca de agua]")
+SALIDA = Path(os.environ["SALIDA"]) if os.environ.get("SALIDA") else None   # ejemplos para revisar a ojo
+campos = {"destinatario": "Inmobiliaria Ejemplo SL", "finalidad": "Contrato de alquiler", "fecha": "2026-12-20",
+          "intensidad": "fuerte", "formato": "auto"}
+cuerpo, tipo = multipart(FIX / "foto_movil.jpg", campos)
+st, jpg = peticion("POST", "/api/marca", cuerpo, tipo, crudo=True)
+comprueba(st == 200 and jpg[:3] == b"\xff\xd8\xff", "foto → JPG con marca (intensidad fuerte)")
+if st == 200:
+    comprueba(b"Secreto_EXIF" not in jpg and b"Exif\x00\x00" not in jpg, "la copia con marca no lleva EXIF")
+    if SALIDA:
+        (SALIDA / "marca_fuerte.jpg").write_bytes(jpg)
+cuerpo, tipo = multipart(FIX / "contrato_digital.pdf", {**campos, "intensidad": "suave"})
+st, pdf = peticion("POST", "/api/marca", cuerpo, tipo, crudo=True)
+comprueba(st == 200 and pdf[:4] == b"%PDF", "PDF → PDF con marca (intensidad suave)")
+if st == 200:
+    # Aplanado: el PDF de salida es solo imagen; no queda ni el texto ni el autor del original
+    comprueba(b"Laura" not in pdf and b"45127839" not in pdf and b"/Font" not in pdf,
+              "PDF con marca aplanado a imagen (sin texto ni metadatos del original)")
+    if SALIDA:
+        (SALIDA / "marca_suave.pdf").write_bytes(pdf)
+cuerpo, tipo = multipart(FIX / "contrato_escaneado.png", {**campos, "intensidad": "suave"})
+st, jpg = peticion("POST", "/api/marca", cuerpo, tipo, crudo=True)
+comprueba(st == 200 and jpg[:3] == b"\xff\xd8\xff", "PNG → JPG con marca (intensidad suave)")
+if st == 200 and SALIDA:
+    (SALIDA / "marca_suave.jpg").write_bytes(jpg)
+cuerpo, tipo = multipart(FIX / "contrato_digital.pdf", {**campos, "formato": "jpg"})
+st, r = peticion("POST", "/api/marca", cuerpo, tipo)
+comprueba(st == 422 and "PDF" in r, "PDF de varias páginas → JPG se rechaza con explicación")
+cuerpo, tipo = multipart(FIX / "foto_movil.jpg", {**campos, "fecha": "2026-02-30"})
+st, _ = peticion("POST", "/api/marca", cuerpo, tipo)
+comprueba(st == 422, "fecha imposible → 422")
+cuerpo, tipo = multipart(FIX / "foto_movil.jpg", {**campos, "destinatario": ""})
+st, _ = peticion("POST", "/api/marca", cuerpo, tipo)
+comprueba(st == 422, "sin destinatario → 422")
+cuerpo, tipo = multipart(FIX / "foto_movil.jpg", campos)
+st, _ = peticion("POST", "/api/marca", cuerpo, tipo, auth=False)
+comprueba(st == 401, "marca de agua sin credenciales → 401")
 
 print("\n[Limpieza]")
 st, t = peticion("GET", "/api/conversaciones")

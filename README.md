@@ -2,7 +2,7 @@
 
 Herramienta web que corre en el NAS (Docker) para quitar los datos personales de un documento **antes** de enviarlo a un LLM externo (ChatGPT, Claude, Gemini…) y, si lo necesitas, **volver a poner los datos reales** en la respuesta del LLM.
 
-**Versión actual: v1.4.2.** Los cambios de cada versión están en [CHANGELOG.md](CHANGELOG.md) y en *Releases*. La versión instalada aparece en la cabecera de la app.
+**Versión actual: v1.5.0.** Los cambios de cada versión están en [CHANGELOG.md](CHANGELOG.md) y en *Releases*. La versión instalada aparece en la cabecera de la app.
 
 Todo el procesamiento es local: el documento no sale del NAS y el contenedor no hace ninguna conexión a Internet mientras funciona (los modelos van dentro de la imagen; GitHub la prueba en una red sin Internet antes de publicarla).
 
@@ -83,7 +83,7 @@ En GitHub, en tu repositorio `anonimizador`:
 
 1. Abre **Docker** en UGOS → **Proyecto** → **Crear**, igual que con Immich o Paperless.
 2. Nombre: `anonimizador`.
-3. Pega el contenido de `docker-compose.yml` (ya apunta a la versión actual, `v1.4.2`) y cambia `ANON_PASSWORD` por una contraseña larga (12 caracteres o más, distinta a la del NAS). Guárdala en tu gestor de contraseñas.
+3. Pega el contenido de `docker-compose.yml` (ya apunta a la versión actual, `v1.5.0`) y cambia `ANON_PASSWORD` por una contraseña larga (12 caracteres o más, distinta a la del NAS). Guárdala en tu gestor de contraseñas.
 4. **Desplegar**. UGOS descarga la imagen y arranca el contenedor. Tras 1–2 minutos, mientras carga los modelos, su estado pasa a *healthy* (en ejecución).
 
 No hay que crear carpetas ni cambiar permisos: los datos van en un volumen de Docker que se crea solo, con los permisos correctos.
@@ -124,7 +124,7 @@ Pulsa **Guardar listas**.
 
 ## Cómo se usa
 
-La app tiene dos secciones: **Documento** (el flujo de tres pasos) y **Listas**.
+La app tiene tres secciones: **Documento** (el flujo de tres pasos), **Marca de agua** y **Listas**.
 
 1. **Subir**: arrastra el PDF o la foto a la zona de subida, o púlsala para elegirlo. Luego pulsa **Buscar datos personales**. Un PDF digital tarda segundos; uno escaneado, aproximadamente 5–20 s por página.
 2. **Revisar**: ves el documento entero con los datos encontrados resaltados en colores según su tipo. Este es el paso importante:
@@ -139,6 +139,19 @@ Consejos:
 - Envía al LLM **el texto**, no el PDF: es más fiable y el LLM lo procesa mejor.
 - El mismo valor siempre recibe el mismo marcador dentro de un documento, así que el LLM puede razonar («[PERSONA_1] le debe dinero a [PERSONA_2]»).
 - La interfaz se adapta al móvil y al modo oscuro del sistema.
+
+### Marca de agua (copias del DNI)
+
+Para las copias del DNI, NIE o pasaporte que entregas a una inmobiliaria, gestoría, etc. Si la copia acaba donde no debe, se ve para quién y para qué era.
+
+1. Pestaña **Marca de agua** → sube la foto o el PDF del documento.
+2. Escribe el **destinatario** («Inmobiliaria Ejemplo SL») y la **finalidad** («Contrato de alquiler»). La **fecha** es la de hoy; puedes cambiarla.
+3. Elige la intensidad:
+   - **Fuerte**: mosaico diagonal bien visible. Para enviar a personas (correo, WhatsApp, en papel).
+   - **Suave**: mosaico muy tenue. Para webs que leen el DNI automáticamente y podrían rechazar una copia muy marcada. Si aun así la rechazan, sube la copia sin marca, pero **solo en su web o app oficial**.
+4. **Generar copia con marca** → comprueba la vista previa → **Descargar**.
+
+En las dos intensidades, el texto completo va además en una franja roja **añadida debajo** del documento (no tapa nada). La copia se **aplana a imagen** (no se puede quitar la marca editando el PDF) y sale sin EXIF ni metadatos. Se genera en memoria: **no se guarda nada en el NAS**.
 
 ## Limitaciones (léelas)
 
@@ -155,6 +168,7 @@ Consejos:
 | Qué | Dónde | Cuánto tiempo |
 |---|---|---|
 | Documento original subido | No se guarda; se borra tras el análisis | — |
+| Copias con marca de agua (original y resultado) | No se guardan: solo en memoria mientras se generan | — |
 | PDF de trabajo (con datos) y tabla de correspondencias | Volumen Docker `anonimizador_anon_datos` (SSD) | 24 h, o al pulsar «Terminar y borrar» |
 | Texto y PDF anonimizados | Mismo volumen | 24 h |
 | Tus listas | Mismo volumen | Hasta que las cambies |
@@ -166,7 +180,7 @@ Lo único que hay en GitHub es el código y la imagen, públicos y sin datos tuy
 
 ## Mantenimiento
 
-- **Versiones**: el compose usa una versión fija (`…/anonimizador:v1.4.2`). El número sale del archivo `VERSION`; cuando cambia, GitHub crea la versión en **Releases** con sus cambios (también en `CHANGELOG.md`). Las reconstrucciones semanales actualizan la imagen de la misma versión con los parches de seguridad.
+- **Versiones**: el compose usa una versión fija (`…/anonimizador:v1.5.0`). El número sale del archivo `VERSION`; cuando cambia, GitHub crea la versión en **Releases** con sus cambios (también en `CHANGELOG.md`). Las reconstrucciones semanales actualizan la imagen de la misma versión con los parches de seguridad.
 - **Actualizar**: en la app Docker de UGOS, edita el proyecto `anonimizador`, cambia el número de versión en la línea `image:` y vuelve a desplegarlo. Al cambiar el número, UGOS descarga la imagen nueva sí o sí. Los datos y las listas se conservan.
 - **Dependencias fijas** (desde v1.1.1): `constraints.txt` fija la versión exacta de todos los paquetes de Python, y el `Dockerfile` la de torch, los modelos de spaCy y la revisión del modelo GLiNER. Dos compilaciones del mismo commit instalan lo mismo; la reconstrucción semanal solo cambia los parches de Debian de la imagen base (`python:3.12-slim-trixie`). Para actualizar dependencias:
   1. Cambiar los rangos en `requirements.txt` (o la versión en el `Dockerfile`) y regenerar `constraints.txt` con lo que instala la imagen nueva: `docker run --rm --entrypoint pip ghcr.io/z2gpmc0q/anonimizador:<commit> freeze --exclude torch --exclude es-core-news-lg --exclude ca-core-news-md --exclude en-core-web-md`.

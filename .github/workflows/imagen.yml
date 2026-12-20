@@ -69,8 +69,18 @@ jobs:
 
       - name: Prueba de extremo a extremo sin Internet (PDF digital es/ca/en + escaneado con OCR)
         run: |
-          docker run --rm --network sinred -v "$PWD/tests:/tests:ro" python:3.12-slim \
-            python3 /tests/e2e.py http://anon:8010 ci clave-de-prueba-ci
+          mkdir -p salida && chmod 777 salida
+          docker run --rm --network sinred -v "$PWD/tests:/tests:ro" -v "$PWD/salida:/salida" -e SALIDA=/salida \
+            python:3.12-slim python3 /tests/e2e.py http://anon:8010 ci clave-de-prueba-ci
+
+      - name: Guardar ejemplos de la marca de agua (para revisarlos a ojo)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ejemplos-marca-de-agua
+          path: salida/
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: RAM con los modelos cargados, y tras la inactividad (debe bajar)
         run: |
