@@ -50,6 +50,8 @@ def comprueba(cond, texto):
     print(("  OK   " if cond else "  FALLO ") + texto)
     if not cond:
         fallos.append(texto)
+        if os.environ.get("GITHUB_ACTIONS") or os.environ.get("SALIDA"):
+            print(f"::error title=e2e::{texto[:900]}")   # aparece como anotación en GitHub
 
 
 def espera_salud():
