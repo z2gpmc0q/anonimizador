@@ -354,6 +354,10 @@ req = urllib.request.Request(BASE + "/api/marca", data=cuerpo, method="POST",
 with urllib.request.urlopen(req, timeout=600) as r:
     comprueba(r.status == 200 and r.headers.get("X-Copia-Ref") is None, "sin «registrar» no se anota ni lleva referencia")
 st, reg = peticion("GET", "/api/registro")
+# Las pruebas de marca de agua de arriba también se anotan (registrar es lo predeterminado): se quitan
+for c in reg.get("copias", []):
+    peticion("DELETE", f"/api/registro/{c['ref']}")
+st, reg = peticion("GET", "/api/registro")
 comprueba(st == 200 and reg["copias"] == [], "registro vacío al terminar")
 st, _ = peticion("GET", "/api/registro", auth=False)
 comprueba(st == 401, "registro sin credenciales → 401")
