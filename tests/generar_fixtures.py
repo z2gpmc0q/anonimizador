@@ -97,8 +97,46 @@ def foto_movil():
              comment=b"Comentario_Secreto_EXIF")
 
 
+def documento_identidad():
+    """Tarjeta de identidad FICTICIA y genérica (anverso y reverso) para probar qué se tapa.
+    No imita el diseño de ningún documento oficial: solo lleva las etiquetas y los datos."""
+    mono = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"
+    negrita = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+
+    def tarjeta():
+        img = Image.new("RGB", (1600, 1010), (250, 250, 247))
+        return img, ImageDraw.Draw(img)
+
+    def campo(d, x, y, etiqueta, valor, t=46):
+        d.text((x, y), etiqueta, font=ImageFont.truetype(FUENTE, 30), fill=(90, 90, 90))
+        d.text((x, y + 40), valor, font=ImageFont.truetype(negrita, t), fill=(20, 20, 20))
+
+    a, d = tarjeta()
+    d.rectangle([60, 150, 420, 640], fill=(200, 205, 210))
+    campo(d, 480, 150, "APELLIDOS", "PEREZ EJEMPLO")
+    campo(d, 480, 270, "NOMBRE", "JUAN")
+    campo(d, 480, 390, "FECHA DE NACIMIENTO", "01 01 1980")
+    campo(d, 1100, 150, "SOPORTE", "ABC123456")
+    campo(d, 60, 700, "DNI", "00000000T", 60)
+    d.text((60, 860), "FIRMA", font=ImageFont.truetype(FUENTE, 30), fill=(90, 90, 90))
+    d.line([(200, 930), (330, 880), (420, 940), (520, 890)], fill=(30, 30, 110), width=6)
+    a.save(DIR / "dni_anverso.png")
+
+    r, d = tarjeta()
+    campo(d, 60, 100, "DOMICILIO", "CALLE EJEMPLO 1")
+    campo(d, 60, 260, "LUGAR DE NACIMIENTO", "BARCELONA")
+    d.text((60, 430), "HIJO/A DE: JOSE / MARIA", font=ImageFont.truetype(negrita, 44), fill=(20, 20, 20))
+    campo(d, 1100, 100, "EQUIPO", "08001X1")
+    f = ImageFont.truetype(mono, 46)
+    for i, linea in enumerate(["IDESPABC1234561000000000T<<<<<", "8001014M3001017ESP<<<<<<<<<<<<",
+                               "PEREZ<EJEMPLO<<JUAN<<<<<<<<<<<"]):
+        d.text((60, 640 + i * 95), linea, font=f, fill=(30, 30, 30))
+    r.save(DIR / "dni_reverso.png")
+
+
 if __name__ == "__main__":
     pdf_digital()
     escaneado()
     foto_movil()
+    documento_identidad()
     print("fixtures generados en", DIR)

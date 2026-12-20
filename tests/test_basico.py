@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app import jpeg, marca, reglas, seudo  # noqa: E402
+from app import jpeg, marca, registro, reglas, seudo  # noqa: E402
 
 
 def _busca(entidad, texto):
@@ -281,6 +281,108 @@ def test_marca_texto():
             pass
     assert marca.nombre_salida("DNI Núñez (copia).JPG", "jpg") == "DNI_Nunez_copia_marca.jpg"
     assert marca.nombre_salida("😀.pdf", "pdf") == "documento_marca.pdf"
+
+
+def _pal(texto, x, y, w, h, linea):
+    return {"texto": texto, "x": x, "y": y, "w": w, "h": h, "linea": linea}
+
+
+def test_marca_propone_zonas():
+    # Anverso: soporte con etiqueta encima; firma con etiqueta
+    anverso = [_pal("APELLIDOS", 300, 90, 120, 18, (1, 1, 1)), _pal("PÉREZ", 300, 115, 100, 26, (1, 1, 2)),
+               _pal("Nº", 620, 90, 25, 18, (2, 1, 1)), _pal("SOPORTE", 650, 90, 90, 18, (2, 1, 1)),
+               _pal("ABC123456", 620, 115, 150, 24, (2, 1, 2)),
+               _pal("DNI", 40, 400, 40, 18, (3, 1, 1)), _pal("00000000T", 40, 425, 180, 34, (3, 1, 2)),
+               _pal("FIRMA", 40, 470, 60, 18, (4, 1, 1))]
+    z = marca.propone_zonas(anverso, 900, 570)
+    tipos = sorted(x["tipo"] for x in z)
+    assert tipos == ["firma", "soporte"], tipos
+    sop = next(x for x in z if x["tipo"] == "soporte")
+    # Tapa el valor (x 620-770, y 115-139) y no el número de DNI
+    assert sop["x"] * 900 <= 620 and (sop["x"] + sop["w"]) * 900 >= 770
+    assert sop["y"] * 570 <= 115 and (sop["y"] + sop["h"]) * 570 >= 139
+    assert (sop["y"] + sop["h"]) * 570 < 400
+    # Reverso: equipo, padres y soporte dentro de la zona de códigos
+    reverso = [_pal("EQUIPO", 620, 90, 80, 18, (1, 1, 1)), _pal("08001X1", 620, 115, 120, 24, (1, 1, 2)),
+               _pal("HIJO/A", 40, 300, 70, 18, (2, 1, 1)), _pal("DE:", 115, 300, 30, 18, (2, 1, 1)),
+               _pal("JOSÉ", 150, 300, 60, 18, (2, 1, 1)), _pal("/", 215, 300, 8, 18, (2, 1, 1)),
+               _pal("MARÍA", 228, 300, 70, 18, (2, 1, 1)),
+               _pal("IDESPABC1234561000000000T<<<<<", 50, 400, 600, 30, (3, 1, 1)),
+               _pal("8001014M3001017ESP<<<<<<<<<<<", 50, 448, 580, 30, (3, 1, 2))]
+    z = marca.propone_zonas(reverso, 900, 570)
+    por_tipo = {}
+    for x in z:
+        por_tipo.setdefault(x["tipo"], []).append(x)
+    assert set(por_tipo) == {"equipo", "padres", "soporte"}, por_tipo
+    eq = por_tipo["equipo"][0]
+    assert eq["x"] * 900 <= 620 and (eq["x"] + eq["w"]) * 900 >= 740 and eq["y"] * 570 <= 115
+    pa = por_tipo["padres"][0]
+    assert pa["x"] * 900 <= 150 and (pa["x"] + pa["w"]) * 900 >= 298 and pa["x"] * 900 > 110   # no tapa «HIJO/A DE»
+    mrz = por_tipo["soporte"][0]
+    ancho_car = 600 / 30
+    assert mrz["x"] * 900 <= 50 + 5 * ancho_car and (mrz["x"] + mrz["w"]) * 900 >= 50 + 15 * ancho_car
+    assert (mrz["x"] + mrz["w"]) * 900 < 50 + 20 * ancho_car      # el número de DNI sigue visible
+    # Sin nada que tapar
+    assert marca.propone_zonas([_pal("NOMBRE", 10, 10, 80, 18, (1, 1, 1))], 900, 570) == []
+
+
+def test_marca_lee_tsv_y_zonas():
+    tsv = ("level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n"
+           "4\t1\t1\t1\t1\t0\t10\t10\t200\t20\t-1\t\n"
+           "5\t1\t1\t1\t1\t1\t10\t10\t90\t20\t95.1\tSOPORTE\n"
+           "5\t1\t1\t1\t1\t2\t110\t10\t100\t20\t90.0\tABC123456\n")
+    p = marca.lee_tsv(tsv)
+    assert [x["texto"] for x in p] == ["SOPORTE", "ABC123456"] and p[1]["x"] == 110 and p[1]["linea"] == (1, 1, 1)
+    z = marca.valida_zonas('[{"pagina":0,"x":0.9,"y":-0.1,"w":0.3,"h":0.2,"tipo":"firma"},'
+                           '{"pagina":1,"x":0.1,"y":0.1,"w":0.1,"h":0.1,"tipo":"raro"}]', 2)
+    assert z[0] == {"pagina": 0, "x": 0.9, "y": 0.0, "w": 0.09999999999999998, "h": 0.1, "tipo": "firma"} or \
+        (abs(z[0]["w"] - 0.1) < 1e-9 and z[0]["y"] == 0.0 and abs(z[0]["h"] - 0.1) < 1e-9)
+    assert z[1]["tipo"] == "manual"
+    assert marca.valida_zonas("", 1) == []
+    for malo in ('{"a":1}', '[{"pagina":3,"x":0,"y":0,"w":1,"h":1}]', '[{"pagina":0,"x":"nan","y":0,"w":1,"h":1}]', "no"):
+        try:
+            marca.valida_zonas(malo, 2)
+            raise AssertionError(f"aceptado: {malo}")
+        except marca.ErrorMarca:
+            pass
+    ref = marca.nueva_ref()
+    assert len(ref) == 6 and all(c in marca.ALFABETO_REF for c in ref)
+
+
+def test_registro_copias():
+    import tempfile
+    from datetime import date
+    assert registro.suma_meses(date(2026, 1, 31), 1) == date(2026, 2, 28)
+    assert registro.suma_meses(date(2026, 11, 15), 3) == date(2027, 2, 15)
+    assert registro.fecha_revision(date(2026, 12, 20), "3m") == "2027-03-20"
+    assert registro.fecha_revision(date(2026, 12, 20), "no") is None
+    with tempfile.TemporaryDirectory() as d:
+        r = registro.Registro(Path(d) / "registro")
+        r.anade(ref="ABCDEF", destinatario="Inmobiliaria X", finalidad="Alquiler", fecha="2026-12-20",
+                revisar="2027-03-20", intensidad="fuerte", tapado=["soporte", "soporte", "firma"], caras=2, formato="jpg")
+        r.anade(ref="GHJKLM", destinatario="Gestoría Ñ", finalidad="Renta", fecha="2026-12-21",
+                revisar=None, intensidad="suave", tapado=[], caras=1, formato="pdf")
+        try:
+            r.anade(ref="ABCDEF", destinatario="X", finalidad="Y", fecha="2026-12-20", revisar=None,
+                    intensidad="fuerte", tapado=[], caras=1, formato="jpg")
+            raise AssertionError("referencia repetida aceptada")
+        except ValueError:
+            pass
+        l = r.lista(hoy=date(2027, 4, 1))
+        assert [c["ref"] for c in l] == ["GHJKLM", "ABCDEF"]
+        assert l[1]["toca_pedir_borrado"] and not l[0]["toca_pedir_borrado"] and l[1]["tapado"] == ["firma", "soporte"]
+        c = r.actualiza("ABCDEF", estado="borrado_solicitado", hoy=date(2027, 4, 2))
+        assert c["estado"] == "borrado_solicitado" and c["fecha_estado"] == "2027-04-02"
+        assert not r.lista(hoy=date(2027, 5, 1))[1]["toca_pedir_borrado"]
+        assert r.actualiza("ABCDEF", revisar=None)["revisar"] is None
+        try:
+            r.actualiza("ABCDEF", estado="perdida")
+            raise AssertionError("estado raro aceptado")
+        except ValueError:
+            pass
+        csv = r.csv()
+        assert csv.startswith("\ufeffReferencia;") and "Gestoría Ñ" in csv and "Borrado solicitado" in csv
+        assert r.borra("ABCDEF") and not r.borra("ABCDEF") and [c["ref"] for c in r.lista()] == ["GHJKLM"]
 
 
 if __name__ == "__main__":

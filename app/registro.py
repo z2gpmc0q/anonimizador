@@ -1,0 +1,118 @@
+"""Registro de copias entregadas: a quién, para qué y cuándo diste una copia de tu DNI.
+
+No guarda la imagen: solo los datos de la entrega y su referencia (la que va impresa en la
+franja de la copia), para saber de dónde salió una copia si aparece donde no debe y para
+recordar pedir que la borren cuando ya no la necesiten (art. 17 RGPD).
+
+Se guarda en el volumen de datos (/data/registro/copias.json), escrito de forma atómica.
+"""
+import csv
+import io
+import json
+import threading
+import time
+from datetime import date
+from pathlib import Path
+
+ESTADOS = {
+    "entregada": "Entregada",
+    "borrado_solicitado": "Borrado solicitado",
+    "borrado_confirmado": "Borrado confirmado",
+}
+PLAZOS_MESES = {"1m": 1, "3m": 3, "6m": 6, "12m": 12, "no": None}
+
+
+def suma_meses(d: date, meses: int) -> date:
+    """Mismo día n meses después; si no existe (31 → febrero), el último día de ese mes."""
+    total = d.month - 1 + meses
+    a, m = d.year + total // 12, total % 12 + 1
+    for dia in (d.day, 30, 29, 28):
+        try:
+            return date(a, m, dia)
+        except ValueError:
+            continue
+    raise ValueError("fecha imposible")
+
+
+def fecha_revision(entrega: date, plazo: str) -> str | None:
+    if plazo not in PLAZOS_MESES:
+        raise ValueError("Plazo no válido")
+    meses = PLAZOS_MESES[plazo]
+    return suma_meses(entrega, meses).isoformat() if meses else None
+
+
+class Registro:
+    def __init__(self, carpeta: Path):
+        carpeta.mkdir(parents=True, exist_ok=True)
+        self.ruta = carpeta / "copias.json"
+        self._lock = threading.Lock()
+
+    def _lee(self) -> list[dict]:
+        if not self.ruta.is_file():
+            return []
+        return json.loads(self.ruta.read_text(encoding="utf-8"))
+
+    def _escribe(self, copias: list[dict]) -> None:
+        tmp = self.ruta.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(copias, ensure_ascii=False, indent=1), encoding="utf-8")
+        tmp.replace(self.ruta)
+
+    def lista(self, hoy: date | None = None) -> list[dict]:
+        hoy = (hoy or date.today()).isoformat()
+        copias = self._lee()
+        for c in copias:
+            c["toca_pedir_borrado"] = bool(c["estado"] == "entregada" and c.get("revisar") and c["revisar"] <= hoy)
+        return sorted(copias, key=lambda c: (c["fecha"], c["creado"]), reverse=True)
+
+    def anade(self, *, ref: str, destinatario: str, finalidad: str, fecha: str, revisar: str | None,
+              intensidad: str, tapado: list[str], caras: int, formato: str) -> dict:
+        entrada = {"ref": ref, "destinatario": destinatario, "finalidad": finalidad, "fecha": fecha,
+                   "revisar": revisar, "intensidad": intensidad, "tapado": sorted(set(tapado)), "caras": caras,
+                   "formato": formato, "estado": "entregada", "fecha_estado": fecha, "notas": "",
+                   "creado": time.time()}
+        with self._lock:
+            copias = self._lee()
+            if any(c["ref"] == ref for c in copias):
+                raise ValueError("Referencia repetida")
+            copias.append(entrada)
+            self._escribe(copias)
+        return entrada
+
+    def actualiza(self, ref: str, *, estado: str | None = None, notas: str | None = None,
+                  revisar: str | None = "", hoy: date | None = None) -> dict:
+        """`revisar=""` deja la fecha como está; None la quita."""
+        with self._lock:
+            copias = self._lee()
+            c = next((c for c in copias if c["ref"] == ref), None)
+            if c is None:
+                raise KeyError(ref)
+            if estado is not None:
+                if estado not in ESTADOS:
+                    raise ValueError("Estado no válido")
+                if estado != c["estado"]:
+                    c["estado"], c["fecha_estado"] = estado, (hoy or date.today()).isoformat()
+            if notas is not None:
+                c["notas"] = notas[:500]
+            if revisar != "":
+                c["revisar"] = revisar
+            self._escribe(copias)
+        return c
+
+    def borra(self, ref: str) -> bool:
+        with self._lock:
+            copias = self._lee()
+            quedan = [c for c in copias if c["ref"] != ref]
+            if len(quedan) != len(copias):
+                self._escribe(quedan)
+            return len(quedan) != len(copias)
+
+    def csv(self) -> str:
+        buf = io.StringIO()
+        w = csv.writer(buf, delimiter=";")
+        w.writerow(["Referencia", "Fecha de entrega", "Destinatario", "Finalidad", "Estado", "Fecha del estado",
+                    "Pedir borrado desde", "Datos tapados", "Caras", "Intensidad", "Notas"])
+        for c in self.lista():
+            w.writerow([c["ref"], c["fecha"], c["destinatario"], c["finalidad"], ESTADOS[c["estado"]],
+                        c["fecha_estado"], c.get("revisar") or "", ", ".join(c["tapado"]), c["caras"],
+                        c["intensidad"], c["notas"]])
+        return "\ufeff" + buf.getvalue()   # BOM: Excel abre bien los acentos
