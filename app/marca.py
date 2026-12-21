@@ -291,11 +291,27 @@ def _solapan(a, b) -> bool:
 # Imágenes (PyMuPDF + Pillow + Tesseract)
 # ---------------------------------------------------------------------------
 
-def carga(archivos: list[tuple[bytes, str]]):
+def valida_giros(texto_json: str) -> list[int]:
+    """Giro de cada página en grados, en el sentido de las agujas del reloj: 0, 90, 180 o 270."""
+    if not (texto_json or "").strip():
+        return []
+    try:
+        giros = json.loads(texto_json)
+    except ValueError:
+        raise ErrorMarca("Giros no válidos.")
+    if not isinstance(giros, list) or len(giros) > MAX_PAGINAS or any(g not in (0, 90, 180, 270) for g in giros):
+        raise ErrorMarca("Giros no válidos.")
+    return [int(g) for g in giros]
+
+
+def carga(archivos: list[tuple[bytes, str]], giros: list[int] | None = None):
     """[(datos, extensión)] → [(pixmap RGB, ancho de página en puntos)], lado mayor ≤ MAX_LADO_PX.
 
-    Admite una o varias imágenes (anverso, reverso) o un único PDF.
+    Admite una o varias imágenes (anverso, reverso) o un único PDF. `giros[i]` gira la página i
+    (0, 90, 180 o 270 grados en el sentido de las agujas del reloj).
     """
+    giros = giros or []
+    giro = lambda i: giros[i] if i < len(giros) else 0  # noqa: E731
     import fitz
     from PIL import Image, ImageOps
 
@@ -314,6 +330,8 @@ def carga(archivos: list[tuple[bytes, str]]):
                 with Image.open(io.BytesIO(datos)) as im:
                     im = ImageOps.exif_transpose(im)        # fotos del móvil: orientación correcta
                     im = im.convert("RGB")
+                    if giro(len(paginas)):
+                        im = im.rotate(-giro(len(paginas)), expand=True)
                     im.thumbnail((MAX_LADO_PX, MAX_LADO_PX))
                     buf = io.BytesIO()
                     im.save(buf, "PNG")                     # se vuelve a codificar: sin EXIF
@@ -332,8 +350,10 @@ def carga(archivos: list[tuple[bytes, str]]):
             if doc.page_count > MAX_PAGINAS:
                 raise ErrorMarca(f"Demasiadas páginas ({doc.page_count}); el máximo es {MAX_PAGINAS}.")
             for p in doc:
+                g = giro(len(paginas))
                 zoom = min(DPI_PDF / 72, MAX_LADO_PX / max(p.rect.width, p.rect.height))
-                paginas.append((p.get_pixmap(matrix=fitz.Matrix(zoom, zoom), alpha=False), p.rect.width))
+                ancho_pt = p.rect.height if g in (90, 270) else p.rect.width
+                paginas.append((p.get_pixmap(matrix=fitz.Matrix(zoom, zoom).prerotate(g), alpha=False), ancho_pt))
     return paginas
 
 
@@ -349,13 +369,13 @@ def _ocr(pix) -> list[dict]:
     return lee_tsv(r.stdout)
 
 
-def prepara(archivos: list[tuple[bytes, str]]) -> list[dict]:
-    """Vista previa de cada página y zonas propuestas, para ajustarlas en la web."""
+def prepara(archivos: list[tuple[bytes, str]], giros: list[int] | None = None, ocr: bool = True) -> list[dict]:
+    """Vista previa de cada página y, si `ocr`, zonas propuestas para tapar (se ajustan en la web)."""
     import fitz
 
     salida = []
-    for pix, _ in carga(archivos):
-        zonas = propone_zonas(_ocr(pix), pix.width, pix.height)
+    for pix, _ in carga(archivos, giros):
+        zonas = propone_zonas(_ocr(pix), pix.width, pix.height) if ocr else []
         escala = min(1.0, LADO_PREVIA_PX / max(pix.width, pix.height))
         previa = fitz.Pixmap(pix, round(pix.width * escala), round(pix.height * escala), None) if escala < 1 else pix
         salida.append({

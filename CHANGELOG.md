@@ -1,5 +1,18 @@
 # Versiones
 
+## v1.8.0 — 21/12/2026
+
+Mejoras de uso en **Copia DNI** y registro a salvo en las copias de seguridad.
+
+- **Cámara directa**: botones «📷 Foto del anverso» y «📷 Foto del reverso», que en el móvil abren la cámara trasera.
+- **Girar cada cara 90°** en la vista previa. Al girar se vuelve a buscar lo que conviene tapar en esa cara.
+- **OCR solo si hace falta**: el primer paso solo prepara la vista previa (más rápido); la búsqueda de zonas se hace al llegar a «Tapar datos» y no se hace si no vas a tapar.
+- **Autocompletar** destinatario, finalidad y persona de contacto con lo ya usado en el registro.
+- **Buscar y filtrar** el registro (texto libre; por estado o «toca pedir el borrado»).
+- **Importar CSV** para restaurar el registro desde una exportación. No duplica ni pisa lo que ya está.
+- **Registro en su propio volumen** (`anonimizador_registro`, montado en `/registro`), para poder incluirlo en las copias de seguridad sin meter los trabajos temporales. Al arrancar, si el registro estaba en el volumen de datos, se mueve solo. Si no se monta el volumen nuevo, sigue funcionando como antes.
+- GitHub Actions actualizadas a versiones con Node 24.
+
 ## v1.7.0 — 21/12/2026
 
 Pestaña **Copia DNI** en cuatro pasos: Documento → **Datos de la entrega** → Tapar y marcar → Descargar.

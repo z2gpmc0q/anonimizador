@@ -9,6 +9,8 @@ Se guarda en el volumen de datos (/data/registro/copias.json), escrito de forma 
 import csv
 import io
 import json
+import re
+import shutil
 import threading
 import time
 from datetime import date
@@ -41,6 +43,32 @@ def fecha_revision(entrega: date, plazo: str) -> str | None:
         raise ValueError("Plazo no válido")
     meses = PLAZOS_MESES[plazo]
     return suma_meses(entrega, meses).isoformat() if meses else None
+
+
+def elige_carpeta(nueva: Path, antigua: Path) -> tuple[Path, str]:
+    """Carpeta del registro: `nueva` (volumen propio, para incluirlo en las copias de seguridad) si se
+    puede escribir en ella; si no, `antigua` (dentro del volumen de datos, como en la v1.6-v1.7).
+
+    Si el registro está todavía en la antigua y la nueva está vacía, lo copia a la nueva y deja la
+    antigua renombrada a `copias.json.migrado`. Devuelve (carpeta, aviso para el registro de la app).
+    """
+    try:
+        nueva.mkdir(parents=True, exist_ok=True)
+        prueba = nueva / ".escritura"
+        prueba.write_text("ok")
+        prueba.unlink()
+    except OSError:
+        return antigua, f"Registro en {antigua}: {nueva} no está montada o no se puede escribir"
+    vieja, destino = antigua / "copias.json", nueva / "copias.json"
+    if vieja.is_file() and not destino.exists():
+        shutil.copy2(vieja, destino)
+        vieja.replace(antigua / "copias.json.migrado")
+        return nueva, f"Registro migrado de {antigua} a {nueva}"
+    return nueva, ""
+
+
+RE_REF_CSV = re.compile(r"^[A-Z2-9]{6}$")
+RE_FECHA_CSV = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
 class Registro:
@@ -111,6 +139,52 @@ class Registro:
             if len(quedan) != len(copias):
                 self._escribe(quedan)
             return len(quedan) != len(copias)
+
+    def importa_csv(self, texto: str) -> dict:
+        """Añade las copias de un CSV exportado por la app (v1.6 o posterior). No sobrescribe:
+        las referencias que ya existen se saltan."""
+        texto = texto.lstrip("\ufeff")
+        filas = list(csv.DictReader(io.StringIO(texto), delimiter=";"))
+        if not filas or "Referencia" not in filas[0] or "Destinatario" not in filas[0]:
+            raise ValueError("No es un CSV exportado del registro de copias")
+        estado_de = {v: k for k, v in ESTADOS.items()}
+        medio_de = {v: k for k, v in MEDIOS.items()}
+        nuevas, omitidas, errores = 0, 0, []
+        with self._lock:
+            copias = self._lee()
+            existentes = {c["ref"] for c in copias}
+            for n, f in enumerate(filas, start=2):
+                ref = (f.get("Referencia") or "").strip()
+                fecha = (f.get("Fecha de entrega") or "").strip()
+                dest, fin = (f.get("Destinatario") or "").strip(), (f.get("Finalidad") or "").strip()
+                estado = estado_de.get((f.get("Estado") or "").strip())
+                if not RE_REF_CSV.match(ref) or not RE_FECHA_CSV.match(fecha) or not dest or not fin or not estado:
+                    errores.append(n)
+                    continue
+                if ref in existentes:
+                    omitidas += 1
+                    continue
+                marca_col = (f.get("Marca de agua") or f.get("Intensidad") or "").strip()
+                revisar = (f.get("Pedir borrado desde") or "").strip()
+                fecha_estado = (f.get("Fecha del estado") or "").strip()
+                copias.append({
+                    "ref": ref, "destinatario": dest[:60], "finalidad": fin[:80], "fecha": fecha,
+                    "revisar": revisar if RE_FECHA_CSV.match(revisar) else None,
+                    "contacto": (f.get("Persona de contacto") or "").strip()[:80],
+                    "medio": medio_de.get((f.get("Medio") or "").strip(), ""),
+                    "notas": (f.get("Notas") or "").strip()[:500],
+                    "marca": marca_col != "no", "intensidad": marca_col if marca_col in ("fuerte", "suave") else "",
+                    "tapado": sorted({t.strip() for t in (f.get("Datos tapados") or "").split(",") if t.strip()}),
+                    "caras": int(f["Caras"]) if (f.get("Caras") or "").strip().isdigit() else 1,
+                    "formato": "", "estado": estado,
+                    "fecha_estado": fecha_estado if RE_FECHA_CSV.match(fecha_estado) else fecha,
+                    "creado": time.time(),
+                })
+                existentes.add(ref)
+                nuevas += 1
+            if nuevas:
+                self._escribe(copias)
+        return {"importadas": nuevas, "ya_estaban": omitidas, "filas_con_error": errores}
 
     def csv(self) -> str:
         buf = io.StringIO()

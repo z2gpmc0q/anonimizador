@@ -394,6 +394,53 @@ def test_registro_copias():
         assert "Persona de contacto" in csv and "Ana Ruiz;Correo electrónico;Cuenta" in csv and ";no;1;" in csv
 
 
+def test_registro_carpeta_e_importacion():
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        d = Path(d)
+        antigua, nueva = d / "data" / "registro", d / "registro"
+        antigua.mkdir(parents=True)
+        (antigua / "copias.json").write_text('[{"ref": "ABCDEF"}]')
+        carpeta, aviso = registro.elige_carpeta(nueva, antigua)
+        assert carpeta == nueva and "migrado" in aviso
+        assert (nueva / "copias.json").read_text() == '[{"ref": "ABCDEF"}]'
+        assert not (antigua / "copias.json").exists() and (antigua / "copias.json.migrado").exists()
+        assert registro.elige_carpeta(nueva, antigua) == (nueva, "")          # segunda vez: nada que migrar
+        (d / "fichero").write_text("x")
+        carpeta, aviso = registro.elige_carpeta(d / "fichero" / "registro", antigua)   # no se puede crear
+        assert carpeta == antigua and "no se puede escribir" in aviso
+
+        r1 = registro.Registro(d / "r1")
+        r1.anade(ref="ABCDEF", destinatario="Inmobiliaria X", finalidad="Alquiler", fecha="2026-12-20",
+                 revisar="2027-03-20", intensidad="fuerte", tapado=["soporte", "firma"], caras=2, formato="jpg",
+                 contacto="Ana", medio="whatsapp", notas="Piso 2º")
+        r1.anade(ref="GHJKLM", destinatario="Gestoría Ñ", finalidad="Renta", fecha="2026-12-21", revisar=None,
+                 intensidad="suave", tapado=[], caras=1, formato="pdf", marca=False)
+        r1.actualiza("GHJKLM", estado="borrado_solicitado", hoy=__import__("datetime").date(2026, 12, 22))
+        csv = r1.csv()
+        r2 = registro.Registro(d / "r2")
+        r2.anade(ref="GHJKLM", destinatario="Ya estaba", finalidad="X", fecha="2026-12-01", revisar=None,
+                 intensidad="fuerte", tapado=[], caras=1, formato="jpg")
+        res = r2.importa_csv(csv + "MAL-01;2026-12-20;X;;;Y;Entregada;2026-12-20;;;;1;\n")
+        assert res == {"importadas": 1, "ya_estaban": 1, "filas_con_error": [4]}, res
+        c = next(c for c in r2.lista() if c["ref"] == "ABCDEF")
+        assert (c["contacto"], c["medio"], c["notas"], c["marca"], c["intensidad"], c["tapado"], c["caras"],
+                c["revisar"]) == ("Ana", "whatsapp", "Piso 2º", True, "fuerte", ["firma", "soporte"], 2, "2027-03-20")
+        assert next(c for c in r2.lista() if c["ref"] == "GHJKLM")["destinatario"] == "Ya estaba"   # no se pisa
+        try:
+            r2.importa_csv("a;b\n1;2\n")
+            raise AssertionError("CSV ajeno aceptado")
+        except ValueError:
+            pass
+    assert marca.valida_giros("") == [] and marca.valida_giros("[0, 90, 270]") == [0, 90, 270]
+    for malo in ("[45]", '"90"', "[90, 180, 0, 0, 0, 0, 0, 0, 0, 0, 0]", "x"):
+        try:
+            marca.valida_giros(malo)
+            raise AssertionError(f"giros aceptados: {malo}")
+        except marca.ErrorMarca:
+            pass
+
+
 if __name__ == "__main__":
     for nombre, f in list(globals().items()):
         if nombre.startswith("test_"):

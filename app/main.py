@@ -45,7 +45,13 @@ for _n in LISTAS:
         shutil.copyfile(Path(__file__).parent / "listas_defecto" / f"{_n}.txt", DIR_LISTAS / f"{_n}.txt")
 RE_ID = re.compile(r"^[0-9a-f]{32}$")
 RE_REF = re.compile(r"^[A-Z2-9]{6}$")
-REGISTRO = registro.Registro(DIR_DATOS / "registro")   # copias del DNI entregadas (sin imágenes)
+# Copias del DNI entregadas (sin imágenes). Va en su propio volumen (/registro) para poder incluirlo
+# en las copias de seguridad sin incluir los trabajos temporales; si no está montado, en /data/registro.
+DIR_REGISTRO, _aviso_registro = registro.elige_carpeta(Path(os.environ.get("REGISTRO_DIR", "/registro")),
+                                                       DIR_DATOS / "registro")
+if _aviso_registro:
+    print(_aviso_registro, flush=True)
+REGISTRO = registro.Registro(DIR_REGISTRO)
 ESTATICO = Path(__file__).parent / "static"
 _RUTA_VERSION = Path(__file__).resolve().parent.parent / "VERSION"
 VERSION = "v" + _RUTA_VERSION.read_text().strip() if _RUTA_VERSION.is_file() else "dev"
@@ -359,11 +365,12 @@ def _lee_subidas(*subidas: UploadFile | None) -> list[tuple[bytes, str, str]]:
 
 
 @app.post("/api/marca/preparar", dependencies=[Depends(autentica)])
-def marca_preparar(archivo: UploadFile = File(...), reverso: UploadFile | None = File(None)):
-    """Vista previa y zonas propuestas para tapar. No se guarda nada."""
+def marca_preparar(archivo: UploadFile = File(...), reverso: UploadFile | None = File(None),
+                   giros: str = Form(""), ocr: bool = Form(True)):
+    """Vista previa (y, si `ocr`, zonas propuestas para tapar). No se guarda nada."""
     subidas = _lee_subidas(archivo, reverso)
     try:
-        paginas = marca.prepara([(d, e) for d, e, _ in subidas])
+        paginas = marca.prepara([(d, e) for d, e, _ in subidas], marca.valida_giros(giros), ocr)
     except marca.ErrorMarca as e:
         raise HTTPException(422, str(e))
     return {"paginas": paginas, "tipos": marca.TIPOS_ZONA, "modos": {k: sorted(v) for k, v in marca.MODOS.items()}}
@@ -375,7 +382,7 @@ def marca_de_agua(archivo: UploadFile = File(...), reverso: UploadFile | None = 
                   contacto: str = Form(""), medio: str = Form(""), notas: str = Form(""),
                   tapar: bool = Form(True), con_marca: bool = Form(True),
                   intensidad: str = Form("fuerte"), formato: str = Form("auto"), zonas: str = Form(""),
-                  registrar: bool = Form(True), plazo: str = Form("3m")):
+                  giros: str = Form(""), registrar: bool = Form(True), plazo: str = Form("3m")):
     """Copia del DNI con datos tapados (`tapar`) y/o marca de agua (`con_marca`), aplanada a imagen.
     El documento no se guarda; si `registrar`, se anota la entrega (sin la imagen) en el registro."""
     if not (tapar or con_marca):
@@ -391,7 +398,7 @@ def marca_de_agua(archivo: UploadFile = File(...), reverso: UploadFile | None = 
                 raise marca.ErrorMarca("Medio de entrega no válido.")
             contacto = marca.campo_opcional(contacto, "Persona de contacto", 80)
             notas = " ".join((notas or "").split())[:500]
-        paginas = marca.carga(archivos)
+        paginas = marca.carga(archivos, marca.valida_giros(giros))
         lista_zonas = marca.valida_zonas(zonas, len(paginas)) if tapar else []
         if tapar and not lista_zonas and not con_marca:
             raise marca.ErrorMarca("No hay ninguna zona que tapar: añade alguna o activa la marca de agua.")
@@ -426,6 +433,20 @@ def registro_csv():
     return Response(REGISTRO.csv(), media_type="text/csv; charset=utf-8", headers={
         "Content-Disposition": f'attachment; filename="copias_entregadas_{time.strftime("%Y%m%d")}.csv"',
         "Cache-Control": "no-store"})
+
+
+@app.post("/api/registro/importar", dependencies=[Depends(autentica)])
+def registro_importa(archivo: UploadFile = File(...)):
+    """Restaura copias desde un CSV exportado. Las referencias que ya están no se tocan."""
+    datos = archivo.file.read(5 * 1024 * 1024 + 1)
+    if len(datos) > 5 * 1024 * 1024:
+        raise HTTPException(413, "Archivo demasiado grande")
+    try:
+        return REGISTRO.importa_csv(datos.decode("utf-8"))
+    except UnicodeDecodeError:
+        raise HTTPException(422, "El CSV debe estar en UTF-8 (el que exporta la app lo está)")
+    except ValueError as e:
+        raise HTTPException(422, str(e))
 
 
 class PeticionCopia(BaseModel):

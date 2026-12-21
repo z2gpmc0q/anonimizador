@@ -228,6 +228,16 @@ body.con-barra main { padding-bottom: 140px; }
 .opcion-copia b { display: block; font-size: 16px; }
 .opcion-copia small { display: block; color: var(--gris); font-size: 13.5px; line-height: 1.4; margin-top: 2px; }
 .bloque-opcion { padding: 12px 2px 0; }
+.camaras { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.camaras .btn { min-height: 40px; padding: 8px 14px; font-size: 14.5px; cursor: pointer; }
+.oculto-accesible { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; pointer-events: none; }
+#caras.sin-tapar .zona-tapar, #caras.sin-tapar .anadir { display: none; }
+.cara-cab .botones { display: flex; gap: 6px; }
+.cara-cab .botones .btn { min-height: 36px; padding: 6px 12px; font-size: 14px; }
+.filtros-registro { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
+.filtros-registro input[type=search] { flex: 1 1 220px; font: inherit; font-size: 15px; padding: 8px 10px; border: 1px solid var(--linea);
+  border-radius: var(--r); background: var(--papel); color: var(--tinta); }
+.filtros-registro select { width: auto; flex: 0 0 auto; }
 .copias { display: grid; gap: 10px; margin-top: 12px; }
 .copia { border: 1px solid var(--linea); border-radius: var(--r); padding: 12px 14px; background: var(--papel); }
 .copia.toca { border-color: var(--aviso); box-shadow: inset 4px 0 0 var(--aviso); }
@@ -416,8 +426,13 @@ body.con-barra main { padding-bottom: 140px; }
       <strong id="zona-marca-titulo">Suelta aquí la foto del anverso, o un PDF con las dos caras</strong>
       <small id="zona-marca-sub">o púlsalo para elegirlo · PDF, JPG, PNG o TIFF</small>
     </label>
+    <div class="camaras">
+      <label class="btn"><input type="file" id="cam-anverso" accept="image/*" capture="environment" class="oculto-accesible">📷 Foto del anverso</label>
+      <label class="btn"><input type="file" id="cam-reverso" accept="image/*" capture="environment" class="oculto-accesible">📷 Foto del reverso</label>
+    </div>
     <label class="reverso">Reverso (opcional, si es otra foto):
       <input type="file" id="archivo-reverso" accept=".jpg,.jpeg,.png,.tif,.tiff" aria-label="Elegir el reverso"></label>
+    <p class="sub oculto" id="reverso-elegido" style="margin:6px 0 0"></p>
     <div class="acciones">
       <button class="btn principal" id="b-preparar" onclick="prepararMarca()" disabled>Continuar</button>
       <span class="estado" id="e-preparar" role="status"></span>
@@ -431,13 +446,13 @@ body.con-barra main { padding-bottom: 140px; }
     <p class="sub">A quién das la copia y para qué. Se usan para la marca de agua y para anotar la entrega en tu registro.</p>
     <div class="campos">
       <label class="campo">Destinatario *
-        <input type="text" id="m-dest" maxlength="60" placeholder="Inmobiliaria Ejemplo SL" autocomplete="off"></label>
+        <input type="text" id="m-dest" maxlength="60" placeholder="Inmobiliaria Ejemplo SL" autocomplete="off" list="dl-dest"><datalist id="dl-dest"></datalist></label>
       <label class="campo">Finalidad *
-        <input type="text" id="m-fin" maxlength="80" placeholder="Contrato de alquiler" autocomplete="off"></label>
+        <input type="text" id="m-fin" maxlength="80" placeholder="Contrato de alquiler" autocomplete="off" list="dl-fin"><datalist id="dl-fin"></datalist></label>
       <label class="campo">Fecha de entrega *
         <input type="date" id="m-fecha"></label>
       <label class="campo">Persona de contacto
-        <input type="text" id="m-contacto" maxlength="80" placeholder="Quién la recibe (opcional)" autocomplete="off"></label>
+        <input type="text" id="m-contacto" maxlength="80" placeholder="Quién la recibe (opcional)" autocomplete="off" list="dl-contacto"><datalist id="dl-contacto"></datalist></label>
       <label class="campo">Medio de entrega
         <select id="m-medio">
           <option value="">Sin indicar</option><option value="correo">Correo electrónico</option>
@@ -465,18 +480,18 @@ body.con-barra main { padding-bottom: 140px; }
   <!-- 3: tapar y marcar -->
   <section class="hoja oculto" id="ms-tapar" style="margin-top:16px">
     <h2>Qué hacer con la copia</h2>
-    <p class="sub">Elige una de las dos opciones o las dos.</p>
+    <p class="sub">Comprueba que cada cara está derecha (si no, gírala) y elige una de las dos opciones o las dos.</p>
+    <div id="caras"></div>
 
     <label class="opcion-copia"><input type="checkbox" id="m-tapar" checked> <span><b>Tapar datos</b><small>Número de soporte, equipo de expedición, firma… Lo revisas y ajustas en la vista previa.</small></span></label>
     <div id="bloque-tapar" class="bloque-opcion">
-      <p class="sub" style="margin-top:0">Arrastra los recuadros para moverlos y usa el círculo amarillo para cambiar su tamaño. Con «Añadir zona» tapas cualquier otra cosa (foto, domicilio…). Lo que quede en negro aquí saldrá en negro en la copia.</p>
+      <p class="sub" style="margin-top:0">En la vista previa de arriba, arrastra los recuadros para moverlos y usa el círculo amarillo para cambiar su tamaño. Con «Añadir zona» tapas cualquier otra cosa (foto, domicilio…). Lo que quede en negro aquí saldrá en negro en la copia.</p>
       <div class="vistas" role="radiogroup" aria-label="Qué tapar">
         <button id="modo-minimo" onclick="modoTapar('minimo')" title="Nº de soporte y equipo de expedición (criterio de la AEPD)">Mínimo</button>
         <button id="modo-recomendado" class="on" onclick="modoTapar('recomendado')" title="Además, firma y nombre de los padres">Recomendado</button>
         <button id="modo-manual" onclick="modoTapar('manual')" title="Solo lo que añadas tú">Manual</button>
       </div>
       <div id="m-detectado"></div>
-      <div id="caras"></div>
     </div>
 
     <label class="opcion-copia"><input type="checkbox" id="m-con-marca" checked> <span><b>Añadir marca de agua</b><small>«SOLO PARA: destinatario · FINALIDAD: … · fecha» sobre el documento, con la referencia del registro en una franja debajo.</small></span></label>
@@ -524,6 +539,16 @@ body.con-barra main { padding-bottom: 140px; }
     <div class="copia-cab"><h2 style="margin:0">Copias entregadas</h2>
       <a class="btn discreto" href="/api/registro.csv" style="min-height:0;padding:4px 8px">Exportar (CSV)</a></div>
     <p class="sub" style="margin-top:6px">A quién diste una copia, para qué y cuándo. Si una copia aparece donde no debe, su referencia (en la franja roja) te dice de dónde salió. Cuando ya no la necesiten, pide que la borren.</p>
+    <div class="filtros-registro">
+      <input type="search" id="r-buscar" placeholder="Buscar destinatario, finalidad, contacto, referencia…" aria-label="Buscar en el registro">
+      <select id="r-estado" aria-label="Filtrar por estado">
+        <option value="">Todas</option><option value="toca">Toca pedir el borrado</option>
+        <option value="entregada">Entregadas</option><option value="borrado_solicitado">Borrado solicitado</option>
+        <option value="borrado_confirmado">Borrado confirmado</option>
+      </select>
+      <label class="btn discreto" style="min-height:0;padding:6px 10px"><input type="file" id="r-importar" accept=".csv,text/csv" class="oculto-accesible">Importar CSV</label>
+    </div>
+    <div id="m-registro"></div>
     <div class="copias" id="copias"></div>
   </section>
 </div>
@@ -891,14 +916,21 @@ async function terminar() {
 
 /* ---------- Copia del DNI: tapar + marca de agua + registro ---------- */
 let urlMarca = null, caras = [], tiposZona = {}, modosZona = {}, modoActual = 'recomendado', sigZona = 1;
+let archivoA = null, archivoR = null, giros = [], ocrHecho = false, buscandoZonas = null;
 const zonaMarca = $('zona-marca');
 ['dragenter', 'dragover'].forEach(e => zonaMarca.addEventListener(e, ev => { ev.preventDefault(); zonaMarca.classList.add('encima'); }));
 ['dragleave', 'drop'].forEach(e => zonaMarca.addEventListener(e, () => zonaMarca.classList.remove('encima')));
-zonaMarca.addEventListener('drop', ev => { ev.preventDefault(); if (ev.dataTransfer.files[0]) { $('archivo-marca').files = ev.dataTransfer.files; elegidoMarca(); } });
-$('archivo-marca').addEventListener('change', elegidoMarca);
-$('archivo-reverso').addEventListener('change', () => { if (caras.length) volverAlInicioMarca(); });
+zonaMarca.addEventListener('drop', ev => { ev.preventDefault(); if (ev.dataTransfer.files[0]) elegidoMarca(ev.dataTransfer.files[0]); });
+$('archivo-marca').addEventListener('change', () => elegidoMarca($('archivo-marca').files[0]));
+$('cam-anverso').addEventListener('change', () => elegidoMarca($('cam-anverso').files[0]));
+$('archivo-reverso').addEventListener('change', () => elegidoReverso($('archivo-reverso').files[0]));
+$('cam-reverso').addEventListener('change', () => elegidoReverso($('cam-reverso').files[0]));
 ['m-dest', 'm-fin', 'm-fecha'].forEach(id => $(id).addEventListener('input', () => { listoEntrega(); listoMarca(); }));
-$('m-tapar').addEventListener('change', () => { $('bloque-tapar').classList.toggle('oculto', !$('m-tapar').checked); listoMarca(); });
+$('m-tapar').addEventListener('change', () => {
+  const on = $('m-tapar').checked;
+  $('bloque-tapar').classList.toggle('oculto', !on); $('caras').classList.toggle('sin-tapar', !on);
+  if (on && !ocrHecho) buscarZonas(); else listoMarca();
+});
 $('m-con-marca').addEventListener('change', () => { $('bloque-marca').classList.toggle('oculto', !$('m-con-marca').checked); listoMarca(); });
 $('m-registrar').addEventListener('change', () => $('campo-plazo').classList.toggle('oculto', !$('m-registrar').checked));
 function hoyISO() { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); }
@@ -911,7 +943,7 @@ function pasoMarca(n) {
   $('ms-entrega').classList.toggle('oculto', n < 2);
   $('ms-tapar').classList.toggle('oculto', n < 3);
   $('ms-resultado').classList.toggle('oculto', n < 4);
-  if (n === 3) listoMarca();
+  if (n === 3) { if ($('m-tapar').checked && !ocrHecho) buscarZonas(); else listoMarca(); }
   const destino = ['ms-subir', 'ms-subir', 'ms-entrega', 'ms-tapar', 'ms-resultado'][n];
   if (n > 1) $(destino).scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
 }
@@ -922,38 +954,91 @@ function listoMarca() {
   const nZonas = caras.reduce((n, c) => n + c.zonas.length, 0);
   let aviso = '';
   if (!tapar && !marcaOn) aviso = 'Marca al menos una opción: tapar datos o añadir la marca de agua.';
-  else if (tapar && !nZonas && !marcaOn) aviso = 'No hay ninguna zona que tapar: añade alguna o activa la marca de agua.';
-  $('b-marca').disabled = !(caras.length && entregaOK() && !aviso);
+  else if (tapar && !nZonas && !marcaOn && !buscandoZonas) aviso = 'No hay ninguna zona que tapar: añade alguna o activa la marca de agua.';
+  $('b-marca').disabled = !(caras.length && entregaOK() && !aviso && !buscandoZonas);
   if (!$('ms-tapar').classList.contains('oculto')) {
     if (aviso) msg('m-marca', 'aviso', esc(aviso));
     else if ($('m-marca').querySelector('.msg.aviso')) msg('m-marca');
   }
 }
-function elegidoMarca() {
-  const f = $('archivo-marca').files[0];
-  $('b-preparar').disabled = !f;
-  if (f) {
-    $('zona-marca-titulo').innerHTML = `<span class="archivo">📄 ${esc(f.name)}</span>`;
-    $('zona-marca-sub').textContent = `${(f.size / 1048576).toFixed(1)} MB · toca para cambiarlo`;
-  }
+function elegidoMarca(f) {
+  if (!f) return;
+  archivoA = f;
+  $('b-preparar').disabled = false;
+  $('zona-marca-titulo').innerHTML = `<span class="archivo">📄 ${esc(f.name)}</span>`;
+  $('zona-marca-sub').textContent = `${(f.size / 1048576).toFixed(1)} MB · toca para cambiarlo`;
   if (caras.length) volverAlInicioMarca();
 }
-function volverAlInicioMarca() { caras = []; $('caras').innerHTML = ''; msg('m-detectado'); pasoMarca(1); listoEntrega(); listoMarca(); }
-
-async function prepararMarca() {
-  const f = $('archivo-marca').files[0], r = $('archivo-reverso').files[0];
+function elegidoReverso(f) {
   if (!f) return;
-  const fd = new FormData(); fd.append('archivo', f); if (r) fd.append('reverso', r);
+  archivoR = f;
+  $('reverso-elegido').textContent = `Reverso: ${f.name} (${(f.size / 1048576).toFixed(1)} MB)`;
+  $('reverso-elegido').classList.remove('oculto');
+  if (caras.length) volverAlInicioMarca();
+}
+function volverAlInicioMarca() {
+  caras = []; giros = []; ocrHecho = false; $('caras').innerHTML = ''; msg('m-detectado'); pasoMarca(1); listoEntrega(); listoMarca();
+}
+function formularioDocumento() {
+  const fd = new FormData(); fd.append('archivo', archivoA); if (archivoR) fd.append('reverso', archivoR);
+  fd.append('giros', JSON.stringify(giros));
+  return fd;
+}
+
+// Paso 1: solo la vista previa (rápido). El OCR para proponer zonas se hace al llegar a «Tapar datos».
+async function prepararMarca() {
+  if (!archivoA) return;
+  const fd = formularioDocumento(); fd.append('ocr', 'false');
   $('b-preparar').disabled = true; zonaMarca.classList.add('analizando'); msg('m-preparar');
-  $('e-preparar').textContent = 'Buscando lo que conviene tapar…';
+  $('e-preparar').textContent = 'Preparando la vista previa…';
   try {
     const d = await api('/api/marca/preparar', { method: 'POST', body: fd });
-    tiposZona = d.tipos; modosZona = d.modos;
-    caras = d.paginas.map(p => ({ ...p, propuestas: p.zonas.map(z => ({ ...z })), zonas: [] }));
-    modoTapar('recomendado', true);
+    tiposZona = d.tipos; modosZona = d.modos; ocrHecho = false;
+    giros = d.paginas.map(() => 0);
+    caras = d.paginas.map(p => ({ imagen: p.imagen, propuestas: [], zonas: [] }));
+    pintarCaras();
     listoEntrega(); pasoMarca(2);
   } catch (e) { msg('m-preparar', 'error', esc(e.message)); }
-  finally { zonaMarca.classList.remove('analizando'); $('b-preparar').disabled = !$('archivo-marca').files[0]; $('e-preparar').textContent = ''; }
+  finally { zonaMarca.classList.remove('analizando'); $('b-preparar').disabled = !archivoA; $('e-preparar').textContent = ''; }
+}
+
+// Vuelve a pedir la vista previa (tras girar) y, si toca, las zonas propuestas con el OCR
+async function refrescarCaras(conOcr, reiniciar = []) {
+  const fd = formularioDocumento(); fd.append('ocr', conOcr ? 'true' : 'false');
+  const d = await api('/api/marca/preparar', { method: 'POST', body: fd });
+  d.paginas.forEach((p, i) => {
+    const c = caras[i];
+    c.imagen = p.imagen;
+    if (reiniciar.includes(i)) c.zonas = [];
+    if (conOcr) c.propuestas = p.zonas.map(z => ({ ...z }));
+    else if (reiniciar.includes(i)) c.propuestas = [];
+  });
+  if (conOcr) ocrHecho = true; else if (reiniciar.length) ocrHecho = false;
+}
+async function buscarZonas() {
+  if (buscandoZonas || !caras.length) return buscandoZonas;
+  msg('m-detectado', 'ok', 'Buscando lo que conviene tapar…');
+  buscandoZonas = (async () => {
+    listoMarca();
+    try { await refrescarCaras(true); modoTapar(modoActual); }
+    catch (e) { msg('m-detectado', 'error', `No se han podido buscar las zonas: ${esc(e.message)}. Puedes añadirlas a mano.`); pintarCaras(); }
+    finally { buscandoZonas = null; listoMarca(); }
+  })();
+  return buscandoZonas;
+}
+async function girarCara(i) {
+  if (buscandoZonas) return;
+  giros[i] = ((giros[i] || 0) + 90) % 360;
+  const tapar = $('m-tapar').checked;
+  msg('m-detectado', 'ok', tapar ? 'Girando y buscando de nuevo lo que conviene tapar…' : 'Girando…');
+  buscandoZonas = (async () => {
+    listoMarca();
+    try {
+      await refrescarCaras(tapar, [i]);
+      if (tapar) modoTapar(modoActual); else { pintarCaras(); msg('m-detectado'); }
+    } catch (e) { giros[i] = (giros[i] + 270) % 360; msg('m-detectado', 'error', `No se ha podido girar: ${esc(e.message)}`); }
+    finally { buscandoZonas = null; listoMarca(); }
+  })();
 }
 
 function modoTapar(modo, inicial) {
@@ -966,20 +1051,23 @@ function modoTapar(modo, inicial) {
       .concat(c.propuestas.filter(z => activos.has(z.tipo)).map(z => ({ ...z, id: sigZona++, auto: true })));
   }
   pintarCaras();
+  if (!ocrHecho) return;
   // Qué se ha encontrado y qué no, para saber qué añadir a mano
   const hallados = new Set(caras.flatMap(c => c.propuestas.map(z => z.tipo)));
   const faltan = [...activos].filter(t => !hallados.has(t)).map(t => tiposZona[t]);
   msg('m-detectado', faltan.length ? 'aviso' : 'ok', modo === 'manual'
     ? 'Modo manual: añade con «Añadir zona» lo que quieras tapar.'
-    : faltan.length ? `No he encontrado: <b>${faltan.map(esc).join(', ')}</b>. Si aparece en tu documento, añádelo con «Añadir zona». Revisa también que lo propuesto esté bien colocado.`
+    : faltan.length ? `No he encontrado: <b>${faltan.map(esc).join(', ')}</b>. Si aparece en tu documento, añádelo con «Añadir zona» (si la cara está torcida, gírala primero). Revisa también que lo propuesto esté bien colocado.`
     : 'He encontrado todo lo de este modo. Comprueba que cada recuadro tape bien su dato.');
 }
 
 function pintarCaras() {
+  $('caras').classList.toggle('sin-tapar', !$('m-tapar').checked);
   $('caras').innerHTML = caras.map((c, i) => `
     <div class="cara">
       <div class="cara-cab"><span>${caras.length > 1 ? (i === 0 ? 'Anverso' : i === 1 && caras.length === 2 ? 'Reverso' : `Página ${i + 1}`) : 'Documento'}</span>
-        <button class="btn" style="min-height:36px;padding:6px 14px;font-size:14px" onclick="anadirZona(${i})">+ Añadir zona</button></div>
+        <span class="botones"><button class="btn" onclick="girarCara(${i})" title="Girar 90° a la derecha">↻ Girar</button>
+        <button class="btn anadir" onclick="anadirZona(${i})">+ Añadir zona</button></span></div>
       <div class="lienzo" id="lienzo-${i}" data-cara="${i}"><img src="${c.imagen}" alt="">${c.zonas.map(z => htmlZona(z)).join('')}</div>
     </div>`).join('');
   listoMarca();
@@ -1033,12 +1121,10 @@ $('caras').addEventListener('pointermove', ev => {
 }));
 
 async function generarMarca() {
-  const f = $('archivo-marca').files[0], r = $('archivo-reverso').files[0];
-  if (!f || !caras.length) return;
+  if (!archivoA || !caras.length) return;
   const tapar = $('m-tapar').checked, conMarca = $('m-con-marca').checked;
   const zonas = tapar ? caras.flatMap((c, i) => c.zonas.map(z => ({ pagina: i, x: z.x, y: z.y, w: z.w, h: z.h, tipo: z.tipo }))) : [];
-  const fd = new FormData();
-  fd.append('archivo', f); if (r) fd.append('reverso', r);
+  const fd = formularioDocumento();
   fd.append('destinatario', $('m-dest').value); fd.append('finalidad', $('m-fin').value);
   fd.append('fecha', $('m-fecha').value); fd.append('formato', $('m-formato').value);
   fd.append('intensidad', document.querySelector('input[name="m-int"]:checked').value);
@@ -1072,7 +1158,8 @@ async function generarMarca() {
 function volverATapar() { pasoMarca(3); }
 function otraMarca() {
   if (urlMarca) { URL.revokeObjectURL(urlMarca); urlMarca = null; }
-  $('archivo-marca').value = ''; $('archivo-reverso').value = ''; $('img-marca').removeAttribute('src');
+  ['archivo-marca', 'archivo-reverso', 'cam-anverso', 'cam-reverso'].forEach(id => { $(id).value = ''; });
+  archivoA = archivoR = null; $('reverso-elegido').classList.add('oculto'); $('img-marca').removeAttribute('src');
   $('zona-marca-titulo').textContent = 'Suelta aquí la foto del anverso, o un PDF con las dos caras';
   $('zona-marca-sub').textContent = 'o púlsalo para elegirlo · PDF, JPG, PNG o TIFF';
   $('b-preparar').disabled = true; msg('m-marca'); msg('m-preparar');
@@ -1088,15 +1175,39 @@ async function cargarRegistro() {
     copias = (await api('/api/registro')).copias;
     const tocan = copias.filter(c => c.toca_pedir_borrado).length;
     $('insignia').textContent = tocan; $('insignia').classList.toggle('oculto', !tocan);
+    // Autocompletar con lo ya usado (lo más reciente primero, sin repetir)
+    for (const [lista, campo] of [['dl-dest', 'destinatario'], ['dl-fin', 'finalidad'], ['dl-contacto', 'contacto']]) {
+      $(lista).innerHTML = [...new Set(copias.map(c => c[campo]).filter(Boolean))].slice(0, 30)
+        .map(v => `<option value="${esc(v)}">`).join('');
+    }
     pintarRegistro();
   } catch (_) {}
 }
 const ESTADO_COPIA = { entregada: 'Entregada', borrado_solicitado: 'Borrado solicitado', borrado_confirmado: 'Borrado confirmado' };
 const MEDIO_COPIA = { correo: 'por correo', whatsapp: 'por WhatsApp', en_mano: 'en mano', web_app: 'por su web o app', otro: '' };
 const NOMBRE_TAPADO = { soporte: 'soporte', equipo: 'equipo', firma: 'firma', padres: 'padres', manual: 'otras zonas' };
+$('r-buscar').addEventListener('input', pintarRegistro);
+$('r-estado').addEventListener('change', pintarRegistro);
+$('r-importar').addEventListener('change', async () => {
+  const f = $('r-importar').files[0];
+  if (!f) return;
+  const fd = new FormData(); fd.append('archivo', f);
+  try {
+    const r = await api('/api/registro/importar', { method: 'POST', body: fd });
+    msg('m-registro', 'ok', `Importadas: <b>${r.importadas}</b>. Ya estaban: ${r.ya_estaban}.`
+      + (r.filas_con_error.length ? ` Filas con errores (no importadas): ${r.filas_con_error.join(', ')}.` : ''));
+    await cargarRegistro();
+  } catch (e) { msg('m-registro', 'error', esc(e.message)); }
+  finally { $('r-importar').value = ''; }
+});
+const sinAcentos = t => (t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 function pintarRegistro() {
   if (!copias.length) { $('copias').innerHTML = '<p class="sub" style="margin:0">Todavía no has anotado ninguna copia.</p>'; return; }
-  $('copias').innerHTML = copias.map(c => {
+  const q = sinAcentos($('r-buscar').value.trim()), est = $('r-estado').value;
+  const visibles = copias.filter(c => (!est || (est === 'toca' ? c.toca_pedir_borrado : c.estado === est))
+    && (!q || sinAcentos([c.destinatario, c.finalidad, c.contacto, c.notas, c.ref].join(' ')).includes(q)));
+  if (!visibles.length) { $('copias').innerHTML = '<p class="sub" style="margin:0">Ninguna copia coincide con la búsqueda.</p>'; return; }
+  $('copias').innerHTML = visibles.map(c => {
     const tapado = [...new Set(c.tapado.map(t => NOMBRE_TAPADO[t] || t))].join(', ') || 'nada';
     const aviso = c.toca_pedir_borrado ? '<div class="meta" style="color:var(--aviso);margin-top:4px"><b>Ya puedes pedir que la borren.</b></div>'
       : c.estado === 'entregada' && c.revisar ? `<div class="meta">Recordatorio para pedir el borrado: ${fechaES(c.revisar)}</div>` : '';

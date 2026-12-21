@@ -394,6 +394,34 @@ if SALIDA and st == 200:
 st, reg = peticion("GET", "/api/registro")
 e2 = next((c for c in reg.get("copias", []) if c["ref"] == ref2), None) if isinstance(reg, dict) else None
 comprueba(e2 is not None and e2["marca"] is False and e2["tapado"], "el registro anota que la copia va sin marca de agua")
+# Vista previa sin OCR (paso 1) y giro de una cara
+cuerpo, tipo = multipart_varios({"archivo": FIX / "dni_anverso.png"}, {"ocr": "false"})
+st, p0 = peticion("POST", "/api/marca/preparar", cuerpo, tipo)
+comprueba(st == 200 and p0["paginas"][0]["zonas"] == [] and p0["paginas"][0]["ancho"] == 1600,
+          "vista previa sin OCR: rápida y sin zonas propuestas")
+cuerpo, tipo = multipart_varios({"archivo": FIX / "dni_anverso.png"}, {"ocr": "true", "giros": "[90]"})
+st, p90 = peticion("POST", "/api/marca/preparar", cuerpo, tipo)
+comprueba(st == 200 and (p90["paginas"][0]["ancho"], p90["paginas"][0]["alto"]) == (1010, 1600),
+          "girar 90°: la vista previa cambia de orientación")
+st, girada, _ = genera_copia({**campos_dni, "con_marca": "false", "giros": "[90]", "registrar": "false",
+                              "zonas": json.dumps([{"pagina": 0, "x": 0.1, "y": 0.1, "w": 0.2, "h": 0.2}])})
+comprueba(st == 200 and tamano_jpeg(girada) == (1010, 1600), f"la copia sale girada ({tamano_jpeg(girada) if st == 200 else st})")
+st, _, _ = genera_copia({**campos_dni, "giros": "[45]"})
+comprueba(st == 422, "giro no válido → 422")
+# Exportar, vaciar e importar el registro
+st, csv_export = peticion("GET", "/api/registro.csv", crudo=True)
+refs_antes = sorted(c["ref"] for c in peticion("GET", "/api/registro")[1]["copias"])
+for r_ in refs_antes:
+    peticion("DELETE", f"/api/registro/{r_}")
+tmp_csv = Path("/tmp/registro.csv")
+tmp_csv.write_bytes(csv_export)
+cuerpo, tipo = multipart(tmp_csv, {})
+st, imp = peticion("POST", "/api/registro/importar", cuerpo, tipo)
+refs_despues = sorted(c["ref"] for c in peticion("GET", "/api/registro")[1]["copias"])
+comprueba(st == 200 and imp["importadas"] == len(refs_antes) > 0 and refs_despues == refs_antes,
+          f"importar el CSV exportado restaura el registro ({imp})")
+st, imp2 = peticion("POST", "/api/registro/importar", cuerpo, tipo)
+comprueba(st == 200 and imp2["importadas"] == 0 and imp2["ya_estaban"] == len(refs_antes), "importar dos veces no duplica")
 st, reg = peticion("GET", "/api/registro")
 # Las pruebas de marca de agua de arriba también se anotan (registrar es lo predeterminado): se quitan
 for c in reg.get("copias", []):
