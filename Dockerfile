@@ -44,7 +44,7 @@ ENV HF_HUB_OFFLINE=1 \
     HF_HUB_DISABLE_TELEMETRY=1
 
 RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin anon \
- && mkdir -p /data && chown 10001:10001 /data && chmod 700 /data
+ && mkdir -p /data /registro && chown 10001:10001 /data /registro && chmod 700 /data /registro
 COPY --chown=root:root app ./app
 COPY --chown=root:root VERSION ./VERSION
 

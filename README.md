@@ -2,7 +2,7 @@
 
 Herramienta web que corre en el NAS (Docker) para quitar los datos personales de un documento **antes** de enviarlo a un LLM externo (ChatGPT, Claude, Gemini…) y, si lo necesitas, **volver a poner los datos reales** en la respuesta del LLM.
 
-**Versión actual: v1.7.0.** Los cambios de cada versión están en [CHANGELOG.md](CHANGELOG.md) y en *Releases*. La versión instalada aparece en la cabecera de la app.
+**Versión actual: v1.8.0.** Los cambios de cada versión están en [CHANGELOG.md](CHANGELOG.md) y en *Releases*. La versión instalada aparece en la cabecera de la app.
 
 Todo el procesamiento es local: el documento no sale del NAS y el contenedor no hace ninguna conexión a Internet mientras funciona (los modelos van dentro de la imagen; GitHub la prueba en una red sin Internet antes de publicarla).
 
@@ -83,7 +83,7 @@ En GitHub, en tu repositorio `anonimizador`:
 
 1. Abre **Docker** en UGOS → **Proyecto** → **Crear**, igual que con Immich o Paperless.
 2. Nombre: `anonimizador`.
-3. Pega el contenido de `docker-compose.yml` (ya apunta a la versión actual, `v1.7.0`) y cambia `ANON_PASSWORD` por una contraseña larga (12 caracteres o más, distinta a la del NAS). Guárdala en tu gestor de contraseñas.
+3. Pega el contenido de `docker-compose.yml` (ya apunta a la versión actual, `v1.8.0`) y cambia `ANON_PASSWORD` por una contraseña larga (12 caracteres o más, distinta a la del NAS). Guárdala en tu gestor de contraseñas.
 4. **Desplegar**. UGOS descarga la imagen y arranca el contenedor. Tras 1–2 minutos, mientras carga los modelos, su estado pasa a *healthy* (en ejecución).
 
 No hay que crear carpetas ni cambiar permisos: los datos van en un volumen de Docker que se crea solo, con los permisos correctos.
@@ -144,9 +144,9 @@ Consejos:
 
 Para las copias del DNI, NIE o pasaporte que entregas a una inmobiliaria, gestoría, etc. Antes de dar una copia, comprueba si de verdad hace falta: según la AEPD, para contratar un servicio o ejercer tus derechos normalmente basta con enseñar el documento, y los hoteles no pueden pedir copia. Los bancos y otras entidades obligadas por la ley de blanqueo sí pueden exigirla completa: ahí no tapes nada.
 
-1. **Documento.** Pestaña **Copia DNI** → sube la foto del **anverso** y, si es otra foto, la del **reverso** (o un PDF con las dos caras) → **Continuar**.
-2. **Datos de la entrega.** Destinatario, finalidad y fecha (obligatorios); persona de contacto, medio de entrega (correo, WhatsApp, en mano, web o app…) y notas (opcionales). Aquí eliges también si se anota en el registro y cuándo recordarte pedir que la borren.
-3. **Qué hacer con la copia.** Marca una de las dos opciones o las dos:
+1. **Documento.** Pestaña **Copia DNI** → sube la foto del **anverso** y, si es otra foto, la del **reverso** (o un PDF con las dos caras) → **Continuar**. En el móvil, **📷 Foto del anverso / del reverso** abre directamente la cámara.
+2. **Datos de la entrega.** Destinatario, finalidad y fecha (obligatorios); persona de contacto, medio de entrega (correo, WhatsApp, en mano, web o app…) y notas (opcionales). Destinatario, finalidad y contacto se autocompletan con lo que ya usaste. Aquí eliges también si se anota en el registro y cuándo recordarte pedir que la borren.
+3. **Qué hacer con la copia.** Si alguna cara sale de lado, pulsa **↻ Girar**. Marca una de las dos opciones o las dos:
    - **Tapar datos.** La app propone recuadros según el modo:
      - **Mínimo**: número de soporte (también en la zona de códigos del reverso, donde se repite) y equipo de expedición. Es lo que recomienda la AEPD.
      - **Recomendado** (por defecto): además, firma y nombre de los padres.
@@ -163,7 +163,9 @@ Lo tapado y la marca se **aplanan a imagen**: no se pueden quitar editando el ar
 **Registro de copias entregadas** (abajo en la misma pestaña). Si dejas marcada «Anotar la entrega», se guarda (sin la imagen) a quién, para qué, cuándo, por qué medio, a qué persona y qué se tapó, con una **referencia** de 6 caracteres. Si la copia lleva marca de agua, la referencia va impresa en la franja roja: si aparece donde no debe, te dice de dónde salió.
 - **Recordatorio**: eliges cuándo pedir que la borren (1, 3, 6 o 12 meses). Cuando llega la fecha, la copia se resalta y la pestaña muestra un número.
 - **Pedir borrado** copia una solicitud de supresión (art. 17 RGPD) lista para pegar en un correo a esa empresa; añade tu nombre y envíala. La copia pasa a «Borrado solicitado»; cuando te lo confirmen, pulsa **Borrado confirmado**.
-- **Exportar (CSV)** descarga el registro: guárdalo de vez en cuando fuera del NAS.
+- **Buscar** por destinatario, finalidad, contacto, notas o referencia, y **filtrar** por estado.
+- **Exportar (CSV)** descarga el registro; **Importar CSV** lo restaura (no duplica ni pisa lo que ya está).
+- El registro vive en su propio volumen de Docker, `anonimizador_registro`: inclúyelo en la copia de seguridad (ver *Mantenimiento*).
 
 ## Limitaciones (léelas)
 
@@ -181,7 +183,7 @@ Lo tapado y la marca se **aplanan a imagen**: no se pueden quitar editando el ar
 |---|---|---|
 | Documento original subido | No se guarda; se borra tras el análisis | — |
 | Copias del DNI (original y resultado) | No se guardan: solo en memoria mientras se generan | — |
-| Registro de copias entregadas (sin imágenes) | Mismo volumen (`registro/copias.json`) | Hasta que quites cada entrada |
+| Registro de copias entregadas (sin imágenes) | Volumen Docker propio `anonimizador_registro` (`copias.json`) | Hasta que quites cada entrada |
 | PDF de trabajo (con datos) y tabla de correspondencias | Volumen Docker `anonimizador_anon_datos` (SSD) | 24 h, o al pulsar «Terminar y borrar» |
 | Texto y PDF anonimizados | Mismo volumen | 24 h |
 | Tus listas | Mismo volumen | Hasta que las cambies |
@@ -193,7 +195,7 @@ Lo único que hay en GitHub es el código y la imagen, públicos y sin datos tuy
 
 ## Mantenimiento
 
-- **Versiones**: el compose usa una versión fija (`…/anonimizador:v1.7.0`). El número sale del archivo `VERSION`; cuando cambia, GitHub crea la versión en **Releases** con sus cambios (también en `CHANGELOG.md`). Las reconstrucciones semanales actualizan la imagen de la misma versión con los parches de seguridad.
+- **Versiones**: el compose usa una versión fija (`…/anonimizador:v1.8.0`). El número sale del archivo `VERSION`; cuando cambia, GitHub crea la versión en **Releases** con sus cambios (también en `CHANGELOG.md`). Las reconstrucciones semanales actualizan la imagen de la misma versión con los parches de seguridad.
 - **Actualizar**: en la app Docker de UGOS, edita el proyecto `anonimizador`, cambia el número de versión en la línea `image:` y vuelve a desplegarlo. Al cambiar el número, UGOS descarga la imagen nueva sí o sí. Los datos y las listas se conservan.
 - **Dependencias fijas** (desde v1.1.1): `constraints.txt` fija la versión exacta de todos los paquetes de Python, y el `Dockerfile` la de torch, los modelos de spaCy y la revisión del modelo GLiNER. Dos compilaciones del mismo commit instalan lo mismo; la reconstrucción semanal solo cambia los parches de Debian de la imagen base (`python:3.12-slim-trixie`). Para actualizar dependencias:
   1. Cambiar los rangos en `requirements.txt` (o la versión en el `Dockerfile`) y regenerar `constraints.txt` con lo que instala la imagen nueva: `docker run --rm --entrypoint pip ghcr.io/z2gpmc0q/anonimizador:<commit> freeze --exclude torch --exclude es-core-news-lg --exclude ca-core-news-md --exclude en-core-web-md`.
@@ -201,7 +203,22 @@ Lo único que hay en GitHub es el código y la imagen, públicos y sin datos tuy
 - **Volver atrás**: si una versión da problemas, pon el número anterior y despliega de nuevo.
 - **Sin Internet**: la app no hace conexiones salientes (GitHub lo prueba en una red sin salida). No uses `networks: internal: true` en el compose: esa red impide publicar el puerto 8010 y dejarías de poder abrir la web.
 - **Estado**: en la app Docker, el contenedor debe aparecer en ejecución (*healthy*).
-- **Copia de seguridad**: los trabajos son temporales y no necesitan copia. Si tus listas son largas, copia su contenido de vez en cuando a un archivo de tu carpeta de usuario.
+- **Copia de seguridad**: los trabajos son temporales y no necesitan copia (y no deben salir del NAS: contienen documentos con datos). Si tus listas son largas, copia su contenido de vez en cuando a un archivo de tu carpeta de usuario. El **registro de copias entregadas** va en su propio volumen, `anonimizador_registro`, para poder copiarlo sin los trabajos. Para incluirlo en Backrest, en el proyecto `backup` monta el volumen en solo lectura y añade esa ruta al plan:
+
+  ```yaml
+      volumes:
+        - type: volume
+          source: anonimizador_registro
+          target: /origenes/anonimizador-registro
+          read_only: true
+  # …y al final del compose:
+  volumes:
+    anonimizador_registro:
+      external: true
+  ```
+
+  Usa el formato largo: la app Docker de UGOS puede descartar en silencio algunos montajes en formato corto. Comprueba con `docker inspect backrest` que aparece. Además, exporta el CSV de vez en cuando.
+- **Actualizar a la v1.8.0 desde una anterior**: pega el `docker-compose.yml` nuevo, que añade el volumen `anon_registro`. Al arrancar, el registro se mueve solo del volumen de datos al nuevo (en el registro del contenedor aparece «Registro migrado…»). Si no añades el volumen, todo sigue funcionando como antes.
 
 ## Solución de problemas
 
