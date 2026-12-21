@@ -372,21 +372,32 @@ def marca_preparar(archivo: UploadFile = File(...), reverso: UploadFile | None =
 @app.post("/api/marca", dependencies=[Depends(autentica)])
 def marca_de_agua(archivo: UploadFile = File(...), reverso: UploadFile | None = File(None),
                   destinatario: str = Form(""), finalidad: str = Form(""), fecha: str = Form(""),
+                  contacto: str = Form(""), medio: str = Form(""), notas: str = Form(""),
+                  tapar: bool = Form(True), con_marca: bool = Form(True),
                   intensidad: str = Form("fuerte"), formato: str = Form("auto"), zonas: str = Form(""),
                   registrar: bool = Form(True), plazo: str = Form("3m")):
-    """Copia con datos tapados y marca de agua, aplanada a imagen. El documento no se guarda;
-    si `registrar`, se anota la entrega (sin la imagen) en el registro de copias."""
+    """Copia del DNI con datos tapados (`tapar`) y/o marca de agua (`con_marca`), aplanada a imagen.
+    El documento no se guarda; si `registrar`, se anota la entrega (sin la imagen) en el registro."""
+    if not (tapar or con_marca):
+        raise HTTPException(422, "Elige al menos una opción: tapar datos o añadir la marca de agua.")
     subidas = _lee_subidas(archivo, reverso)
     archivos = [(d, e) for d, e, _ in subidas]
     try:
-        texto = marca.texto_marca(destinatario, finalidad, fecha)
-        if registrar and plazo not in registro.PLAZOS_MESES:
-            raise marca.ErrorMarca("Plazo de recordatorio no válido.")
+        texto = marca.texto_marca(destinatario, finalidad, fecha) if (con_marca or registrar) else ""
+        if registrar:
+            if plazo not in registro.PLAZOS_MESES:
+                raise marca.ErrorMarca("Plazo de recordatorio no válido.")
+            if medio not in registro.MEDIOS:
+                raise marca.ErrorMarca("Medio de entrega no válido.")
+            contacto = marca.campo_opcional(contacto, "Persona de contacto", 80)
+            notas = " ".join((notas or "").split())[:500]
         paginas = marca.carga(archivos)
-        lista_zonas = marca.valida_zonas(zonas, len(paginas))
+        lista_zonas = marca.valida_zonas(zonas, len(paginas)) if tapar else []
+        if tapar and not lista_zonas and not con_marca:
+            raise marca.ErrorMarca("No hay ninguna zona que tapar: añade alguna o activa la marca de agua.")
         ref = marca.nueva_ref() if registrar else ""
         contenido, tipo, ext_salida = marca.genera(archivos, texto, intensidad, formato, lista_zonas, ref,
-                                                   paginas=paginas)
+                                                   paginas=paginas, con_marca=con_marca)
     except marca.ErrorMarca as e:
         raise HTTPException(422, str(e))
     finally:
@@ -397,7 +408,8 @@ def marca_de_agua(archivo: UploadFile = File(...), reverso: UploadFile | None = 
         REGISTRO.anade(ref=ref, destinatario=marca.limpia_campo(destinatario, "Destinatario", 2, 60),
                        finalidad=marca.limpia_campo(finalidad, "Finalidad", 2, 80), fecha=entrega.isoformat(),
                        revisar=registro.fecha_revision(entrega, plazo), intensidad=intensidad,
-                       tapado=[z["tipo"] for z in lista_zonas], caras=len(paginas), formato=ext_salida)
+                       tapado=[z["tipo"] for z in lista_zonas], caras=len(paginas), formato=ext_salida,
+                       contacto=contacto, medio=medio, notas=notas, marca=con_marca)
         cabeceras["X-Copia-Ref"] = ref
     nombre = marca.nombre_salida(Path(archivo.filename or "documento.jpg").name, ext_salida)
     cabeceras["Content-Disposition"] = f'attachment; filename="{nombre}"'
@@ -406,7 +418,7 @@ def marca_de_agua(archivo: UploadFile = File(...), reverso: UploadFile | None = 
 
 @app.get("/api/registro", dependencies=[Depends(autentica)])
 def registro_lista():
-    return {"copias": REGISTRO.lista(), "estados": registro.ESTADOS}
+    return {"copias": REGISTRO.lista(), "estados": registro.ESTADOS, "medios": registro.MEDIOS}
 
 
 @app.get("/api/registro.csv", dependencies=[Depends(autentica)])

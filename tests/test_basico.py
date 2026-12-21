@@ -383,6 +383,15 @@ def test_registro_copias():
         csv = r.csv()
         assert csv.startswith("\ufeffReferencia;") and "Gestoría Ñ" in csv and "Borrado solicitado" in csv
         assert r.borra("ABCDEF") and not r.borra("ABCDEF") and [c["ref"] for c in r.lista()] == ["GHJKLM"]
+        r.anade(ref="NPQRST", destinatario="Banco Z", finalidad="Cuenta", fecha="2026-12-22", revisar=None,
+                intensidad="fuerte", tapado=["soporte"], caras=1, formato="jpg", contacto="Ana Ruiz",
+                medio="correo", notas="  Exp.   123 ", marca=False)
+        n = next(c for c in r.lista() if c["ref"] == "NPQRST")
+        assert n["contacto"] == "Ana Ruiz" and n["medio"] == "correo" and n["marca"] is False and n["intensidad"] == ""
+        viejo = next(c for c in r.lista() if c["ref"] == "GHJKLM")     # entrada de la v1.6, sin campos nuevos
+        assert viejo["contacto"] == "" and viejo["medio"] == "" and viejo["marca"] is True
+        csv = r.csv()
+        assert "Persona de contacto" in csv and "Ana Ruiz;Correo electrónico;Cuenta" in csv and ";no;1;" in csv
 
 
 if __name__ == "__main__":

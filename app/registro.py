@@ -19,6 +19,8 @@ ESTADOS = {
     "borrado_solicitado": "Borrado solicitado",
     "borrado_confirmado": "Borrado confirmado",
 }
+MEDIOS = {"": "", "correo": "Correo electrónico", "whatsapp": "WhatsApp", "en_mano": "En mano",
+          "web_app": "Web o app de la empresa", "otro": "Otro"}
 PLAZOS_MESES = {"1m": 1, "3m": 3, "6m": 6, "12m": 12, "no": None}
 
 
@@ -61,14 +63,18 @@ class Registro:
         hoy = (hoy or date.today()).isoformat()
         copias = self._lee()
         for c in copias:
+            for k, v in (("contacto", ""), ("medio", ""), ("notas", ""), ("marca", True)):   # entradas de la v1.6
+                c.setdefault(k, v)
             c["toca_pedir_borrado"] = bool(c["estado"] == "entregada" and c.get("revisar") and c["revisar"] <= hoy)
         return sorted(copias, key=lambda c: (c["fecha"], c["creado"]), reverse=True)
 
     def anade(self, *, ref: str, destinatario: str, finalidad: str, fecha: str, revisar: str | None,
-              intensidad: str, tapado: list[str], caras: int, formato: str) -> dict:
+              intensidad: str, tapado: list[str], caras: int, formato: str, contacto: str = "",
+              medio: str = "", notas: str = "", marca: bool = True) -> dict:
         entrada = {"ref": ref, "destinatario": destinatario, "finalidad": finalidad, "fecha": fecha,
-                   "revisar": revisar, "intensidad": intensidad, "tapado": sorted(set(tapado)), "caras": caras,
-                   "formato": formato, "estado": "entregada", "fecha_estado": fecha, "notas": "",
+                   "revisar": revisar, "contacto": contacto, "medio": medio, "notas": notas[:500],
+                   "marca": marca, "intensidad": intensidad if marca else "", "tapado": sorted(set(tapado)),
+                   "caras": caras, "formato": formato, "estado": "entregada", "fecha_estado": fecha,
                    "creado": time.time()}
         with self._lock:
             copias = self._lee()
@@ -109,10 +115,11 @@ class Registro:
     def csv(self) -> str:
         buf = io.StringIO()
         w = csv.writer(buf, delimiter=";")
-        w.writerow(["Referencia", "Fecha de entrega", "Destinatario", "Finalidad", "Estado", "Fecha del estado",
-                    "Pedir borrado desde", "Datos tapados", "Caras", "Intensidad", "Notas"])
+        w.writerow(["Referencia", "Fecha de entrega", "Destinatario", "Persona de contacto", "Medio", "Finalidad",
+                    "Estado", "Fecha del estado", "Pedir borrado desde", "Datos tapados", "Marca de agua", "Caras",
+                    "Notas"])
         for c in self.lista():
-            w.writerow([c["ref"], c["fecha"], c["destinatario"], c["finalidad"], ESTADOS[c["estado"]],
-                        c["fecha_estado"], c.get("revisar") or "", ", ".join(c["tapado"]), c["caras"],
-                        c["intensidad"], c["notas"]])
+            w.writerow([c["ref"], c["fecha"], c["destinatario"], c["contacto"], MEDIOS.get(c["medio"], c["medio"]),
+                        c["finalidad"], ESTADOS[c["estado"]], c["fecha_estado"], c.get("revisar") or "",
+                        ", ".join(c["tapado"]), c["intensidad"] if c["marca"] else "no", c["caras"], c["notas"]])
         return "\ufeff" + buf.getvalue()   # BOM: Excel abre bien los acentos

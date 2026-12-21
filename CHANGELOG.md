@@ -1,5 +1,14 @@
 # Versiones
 
+## v1.7.0 — 21/12/2026
+
+Pestaña **Copia DNI** en cuatro pasos: Documento → **Datos de la entrega** → Tapar y marcar → Descargar.
+
+- **Formulario de la entrega** antes de generar la copia: destinatario, finalidad y fecha (obligatorios), y además **persona de contacto**, **medio de entrega** (correo, WhatsApp, en mano, web o app, otro) y **notas**. Ahí mismo se elige si se anota en el registro y el recordatorio de borrado.
+- **Tapar datos** y **Añadir marca de agua** son ahora opcionales, cada una con su casilla. Hay que elegir al menos una. Sin marca de agua no se añade la franja; la entrega se anota igualmente, pero la referencia no va impresa en la copia.
+- El registro muestra el contacto, el medio, las notas y si la copia lleva marca de agua. La solicitud de borrado va dirigida a la persona de contacto si la hay. El CSV incluye las columnas nuevas.
+- `POST /api/marca` admite `tapar`, `con_marca`, `contacto`, `medio` y `notas`. Las entradas del registro de la v1.6 siguen funcionando.
+
 ## v1.6.0 — 20/12/2026
 
 La pestaña **Marca de agua** pasa a ser **Copia DNI**: tapar datos, marca de agua y registro de entregas.

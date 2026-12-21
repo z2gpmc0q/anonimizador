@@ -111,6 +111,11 @@ def fecha_es(valor: str) -> str:
     return fecha_iso(valor).strftime("%d/%m/%Y")
 
 
+def campo_opcional(valor: str, campo: str, maximo: int) -> str:
+    v = " ".join((valor or "").split())
+    return _limpia(v, campo, 0, maximo) if v else ""
+
+
 def texto_marca(destinatario: str, finalidad: str, fecha: str) -> str:
     dest = _limpia(destinatario, "Destinatario", 2, 60)
     fin = _limpia(finalidad, "Finalidad", 2, 80)
@@ -360,14 +365,14 @@ def prepara(archivos: list[tuple[bytes, str]]) -> list[dict]:
     return salida
 
 
-def _marca_pagina(pix, texto: str, intensidad: str, zonas: list[dict], ref: str):
-    """Tapa las zonas, dibuja la marca sobre la imagen y la devuelve aplanada (pixmap)."""
+def _marca_pagina(pix, texto: str, intensidad: str, zonas: list[dict], ref: str, con_marca: bool = True):
+    """Tapa las zonas, dibuja la marca (si `con_marca`) y devuelve la imagen aplanada (pixmap)."""
     import fitz
 
     tam_rel, opacidad, sep = INTENSIDADES[intensidad]
     w, h = pix.width, pix.height
     fuente = fitz.Font("helv")
-    franja = max(26, round(w * 0.04))
+    franja = max(26, round(w * 0.04)) if con_marca else 0
 
     doc = fitz.open()
     pagina = doc.new_page(width=w, height=h + franja)          # 1 punto = 1 píxel
@@ -377,6 +382,11 @@ def _marca_pagina(pix, texto: str, intensidad: str, zonas: list[dict], ref: str)
     for z in zonas:
         pagina.draw_rect(fitz.Rect(z["x"] * w, z["y"] * h, (z["x"] + z["w"]) * w, (z["y"] + z["h"]) * h),
                          color=None, fill=(0, 0, 0), width=0)
+
+    if not con_marca:
+        plano = pagina.get_pixmap(alpha=False)
+        doc.close()
+        return plano
 
     # Mosaico diagonal: filas desplazadas al tresbolillo, giradas alrededor del centro
     fs = max(10.0, w * tam_rel)
@@ -433,8 +443,12 @@ def _apila_jpg(pixmaps) -> bytes:
 
 
 def genera(archivos: list[tuple[bytes, str]], texto: str, intensidad: str = "fuerte", formato: str = "auto",
-           zonas: list[dict] | None = None, ref: str = "", paginas=None) -> tuple[bytes, str, str]:
-    """Devuelve (contenido, tipo MIME, extensión). Nada se escribe en disco."""
+           zonas: list[dict] | None = None, ref: str = "", paginas=None,
+           con_marca: bool = True) -> tuple[bytes, str, str]:
+    """Devuelve (contenido, tipo MIME, extensión). Nada se escribe en disco.
+
+    Sin marca ni zonas, la copia sale igualmente aplanada y sin metadatos (no se usa desde la web,
+    que exige tapar o marcar)."""
     import fitz
 
     if intensidad not in INTENSIDADES:
@@ -449,7 +463,7 @@ def genera(archivos: list[tuple[bytes, str]], texto: str, intensidad: str = "fue
         raise ErrorMarca(f"El documento tiene {len(paginas)} páginas: descárgalo como PDF.")
 
     zonas = zonas or []
-    planas = [(_marca_pagina(pix, texto, intensidad, [z for z in zonas if z["pagina"] == n], ref), ancho_pt)
+    planas = [(_marca_pagina(pix, texto, intensidad, [z for z in zonas if z["pagina"] == n], ref, con_marca), ancho_pt)
               for n, (pix, ancho_pt) in enumerate(paginas)]
     if formato == "jpg":
         if len(planas) == 1:

@@ -308,7 +308,8 @@ if st == 200:
     zonas = [{**z, "pagina": i} for i, p in enumerate(prep["paginas"]) for z in p["zonas"]
              if z["tipo"] in prep["modos"]["recomendado"]]
 campos_dni = {"destinatario": "Inmobiliaria Ejemplo SL", "finalidad": "Contrato de alquiler", "fecha": "2026-12-20",
-              "intensidad": "suave", "formato": "auto", "zonas": json.dumps(zonas), "registrar": "true", "plazo": "3m"}
+              "intensidad": "suave", "formato": "auto", "zonas": json.dumps(zonas), "registrar": "true", "plazo": "3m",
+              "contacto": "Ana Ejemplo", "medio": "correo", "notas": "Piso de prueba"}
 cuerpo, tipo = multipart_varios(caras, campos_dni)
 req = urllib.request.Request(BASE + "/api/marca", data=cuerpo, method="POST",
                              headers={"Authorization": AUTH, "Content-Type": tipo})
@@ -337,7 +338,9 @@ if copia:
 st, reg = peticion("GET", "/api/registro")
 entrada = next((c for c in reg.get("copias", []) if c["ref"] == ref), None) if isinstance(reg, dict) else None
 comprueba(entrada is not None and entrada["destinatario"] == "Inmobiliaria Ejemplo SL" and entrada["caras"] == 2
-          and "soporte" in entrada["tapado"] and entrada["revisar"] == "2027-03-20" and entrada["estado"] == "entregada",
+          and "soporte" in entrada["tapado"] and entrada["revisar"] == "2027-03-20" and entrada["estado"] == "entregada"
+          and entrada["contacto"] == "Ana Ejemplo" and entrada["medio"] == "correo" and entrada["notas"] == "Piso de prueba"
+          and entrada["marca"] is True,
           "la entrega queda en el registro (sin la imagen) con recordatorio a 3 meses")
 if ref:
     st, c = peticion("PATCH", f"/api/registro/{ref}", json.dumps({"estado": "borrado_solicitado"}).encode(),
@@ -353,6 +356,44 @@ req = urllib.request.Request(BASE + "/api/marca", data=cuerpo, method="POST",
                              headers={"Authorization": AUTH, "Content-Type": tipo})
 with urllib.request.urlopen(req, timeout=600) as r:
     comprueba(r.status == 200 and r.headers.get("X-Copia-Ref") is None, "sin «registrar» no se anota ni lleva referencia")
+
+
+def tamano_jpeg(datos: bytes):
+    """(ancho, alto) leyendo el marcador SOF del JPEG."""
+    i = 2
+    while i < len(datos) - 9:
+        marcador, largo = datos[i + 1], int.from_bytes(datos[i + 2:i + 4], "big")
+        if marcador in (0xC0, 0xC1, 0xC2):
+            return int.from_bytes(datos[i + 7:i + 9], "big"), int.from_bytes(datos[i + 5:i + 7], "big")
+        i += 2 + largo
+    return None
+
+
+def genera_copia(campos):
+    cuerpo, tipo = multipart_varios({"archivo": FIX / "dni_anverso.png"}, campos)
+    req = urllib.request.Request(BASE + "/api/marca", data=cuerpo, method="POST",
+                                 headers={"Authorization": AUTH, "Content-Type": tipo})
+    try:
+        with urllib.request.urlopen(req, timeout=600) as r:
+            return r.status, r.read(), r.headers.get("X-Copia-Ref")
+    except urllib.error.HTTPError as e:
+        return e.code, e.read(), None
+
+
+zonas_anverso = json.dumps([{**z, "pagina": 0} for z in prep["paginas"][0]["zonas"]]) if zonas else "[]"
+st, _, _ = genera_copia({**campos_dni, "tapar": "false", "con_marca": "false"})
+comprueba(st == 422, "sin tapar ni marca de agua → 422")
+st, solo_tapado, ref2 = genera_copia({**campos_dni, "con_marca": "false", "zonas": zonas_anverso})
+comprueba(st == 200 and tamano_jpeg(solo_tapado) == (1600, 1010) and bool(ref2),
+          f"solo tapar: sin franja ni marca (tamaño {tamano_jpeg(solo_tapado) if st == 200 else st}) y anotada")
+st, solo_marca, _ = genera_copia({**campos_dni, "tapar": "false", "zonas": zonas_anverso, "registrar": "false"})
+dim = tamano_jpeg(solo_marca) if st == 200 else None
+comprueba(st == 200 and dim and dim[0] == 1600 and dim[1] > 1010, f"solo marca de agua: con franja debajo ({dim})")
+if SALIDA and st == 200:
+    (SALIDA / "dni_solo_marca.jpg").write_bytes(solo_marca)
+st, reg = peticion("GET", "/api/registro")
+e2 = next((c for c in reg.get("copias", []) if c["ref"] == ref2), None) if isinstance(reg, dict) else None
+comprueba(e2 is not None and e2["marca"] is False and e2["tapado"], "el registro anota que la copia va sin marca de agua")
 st, reg = peticion("GET", "/api/registro")
 # Las pruebas de marca de agua de arriba también se anotan (registrar es lo predeterminado): se quitan
 for c in reg.get("copias", []):
