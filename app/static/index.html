@@ -210,6 +210,8 @@ body.con-barra main { padding-bottom: 140px; }
 .subvistas { display: flex; gap: 2px; background: var(--hoja); border: 1px solid var(--linea); border-radius: 999px; padding: 3px; width: max-content; max-width: 100%; margin: 14px 0 0; }
 .subvistas button, .ed-caras button { border: 0; background: none; border-radius: 999px; min-height: 44px; padding: 0 18px; font-size: 15px; font-weight: 600; color: var(--gris); cursor: pointer; }
 .subvistas button.on, .ed-caras button.on { background: var(--tinta); color: var(--papel); }
+.tipo-doc { width: max-content; margin: 0 0 14px; }
+#c-nueva.pasaporte .solo-dni { display: none; }
 .enc-marco { position: relative; background: #1B1F27; border-radius: 12px; padding: 26px; display: grid; place-items: center; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .enc-img { position: relative; line-height: 0; }
 .enc-img img { display: block; max-width: 100%; max-height: 52vh; pointer-events: none; }
@@ -479,18 +481,22 @@ body.fijo { overflow: hidden; }
 
   <!-- 1: documento -->
   <section class="hoja" id="ms-subir">
-    <h2>Copia del DNI para entregar</h2>
+    <h2>Copia del documento para entregar</h2>
     <p class="sub">Tapa los datos que no hacen falta y añade una marca de agua con el destinatario y la finalidad. El documento no se guarda en el NAS; solo se anota la entrega en tu registro.</p>
+    <div class="ed-caras tipo-doc" role="group" aria-label="Tipo de documento">
+      <button type="button" id="doc-dni" class="on" aria-pressed="true" onclick="eligeDocumento('dni')">DNI o NIE</button>
+      <button type="button" id="doc-pasaporte" aria-pressed="false" onclick="eligeDocumento('pasaporte')">Pasaporte</button>
+    </div>
     <label class="zona" id="zona-marca" style="min-height:170px">
       <input type="file" id="archivo-marca" accept=".pdf,.jpg,.jpeg,.png,.tif,.tiff" aria-label="Elegir el anverso o el PDF">
       <strong id="zona-marca-titulo">Suelta aquí la foto del anverso, o un PDF con las dos caras</strong>
       <small id="zona-marca-sub">o púlsalo para elegirlo · PDF, JPG, PNG o TIFF</small>
     </label>
     <div class="camaras">
-      <label class="btn"><input type="file" id="cam-anverso" accept="image/*" capture="environment" class="oculto-accesible">📷 Foto del anverso</label>
-      <label class="btn"><input type="file" id="cam-reverso" accept="image/*" capture="environment" class="oculto-accesible">📷 Foto del reverso</label>
+      <label class="btn"><input type="file" id="cam-anverso" accept="image/*" capture="environment" class="oculto-accesible"><span id="cam-texto">📷 Foto del anverso</span></label>
+      <label class="btn solo-dni"><input type="file" id="cam-reverso" accept="image/*" capture="environment" class="oculto-accesible">📷 Foto del reverso</label>
     </div>
-    <label class="reverso">Reverso (opcional, si es otra foto):
+    <label class="reverso solo-dni">Reverso (opcional, si es otra foto):
       <input type="file" id="archivo-reverso" accept=".jpg,.jpeg,.png,.tif,.tiff" aria-label="Elegir el reverso"></label>
     <p class="sub oculto" id="reverso-elegido" style="margin:6px 0 0"></p>
     <div class="acciones">
@@ -593,15 +599,14 @@ body.fijo { overflow: hidden; }
     <div id="bloque-tapar" class="bloque-opcion">
       <div id="m-detectado"></div>
       <div class="modos" role="group" aria-label="Qué tapar">
-        <button type="button" id="modo-minimo" onclick="eligeModo('minimo')"><i></i><span><b>Mínimo</b><small>Número de soporte y equipo de expedición. Es lo que recomienda la AEPD.</small></span></button>
-        <button type="button" id="modo-recomendado" onclick="eligeModo('recomendado')"><i></i><span><b>Recomendado</b><small>Lo anterior, más la firma y los nombres de los padres. Para inmobiliarias, gestorías y similares.</small></span></button>
+        <button type="button" id="modo-minimo" onclick="eligeModo('minimo')"><i></i><span><b>Mínimo</b><small id="que-minimo"></small></span></button>
+        <button type="button" id="modo-recomendado" onclick="eligeModo('recomendado')"><i></i><span><b>Recomendado</b><small id="que-recomendado"></small></span></button>
         <button type="button" id="modo-manual" onclick="eligeModo('manual')"><i></i><span><b>Manual</b><small>Nada automático: eliges tú cada parte.</small></span></button>
       </div>
+      <p class="rotulo oculto" id="nota-modos">La AEPD no tiene un criterio propio para pasaportes: estos modos aplican el del DNI a los datos que lleva esta página.</p>
       <p class="rotulo">Tapar también</p>
       <div class="atajos">
-        <button type="button" class="btn" id="at-foto" onclick="atajo('foto')">Foto</button>
-        <button type="button" class="btn" id="at-domicilio" onclick="atajo('domicilio')">Domicilio</button>
-        <button type="button" class="btn" id="at-firma" onclick="atajo('firma')">Firma</button>
+        <span id="atajos" style="display:contents"></span>
         <button type="button" class="btn todo" onclick="taparOtraParte()">Tapar otra parte</button>
       </div>
       <p class="rotulo">Toca un recuadro para moverlo, cambiar su tamaño o quitarlo. Con dos dedos amplías la imagen.</p>
@@ -1060,6 +1065,50 @@ $('m-registrar').addEventListener('change', () => $('campo-plazo').classList.tog
 function hoyISO() { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); }
 $('m-fecha').value = hoyISO();
 const fechaES = iso => iso ? iso.split('-').reverse().join('/') : '';
+/* Lo que cambia según el documento */
+const DOC = {
+  dni: {
+    zona: 'Suelta aquí la foto del anverso, o un PDF con las dos caras', foto: '📷 Foto del anverso',
+    minimo: 'Número de soporte y equipo de expedición. Es lo que recomienda la AEPD.',
+    recomendado: 'Lo anterior, más la firma y los nombres de los padres. Para inmobiliarias, gestorías y similares.',
+    atajos: { foto: 'Foto', domicilio: 'Domicilio', firma: 'Firma' },
+    sitio: { foto: { x: 0.03, y: 0.2, w: 0.31, h: 0.56 }, firma: { x: 0.34, y: 0.7, w: 0.3, h: 0.18 }, domicilio: { x: 0.03, y: 0.06, w: 0.58, h: 0.24 } },
+  },
+  pasaporte: {
+    zona: 'Suelta aquí la foto de la página de datos', foto: '📷 Foto de la página de datos',
+    minimo: 'Oficina expedidora.',
+    recomendado: 'Lo anterior, más la firma y el número personal (el del DNI). Deja visible el número de pasaporte.',
+    atajos: { foto: 'Foto', firma: 'Firma', personal: 'Número personal', numero: 'Nº de pasaporte' },
+    sitio: { foto: { x: 0.03, y: 0.14, w: 0.29, h: 0.52 }, firma: { x: 0.6, y: 0.64, w: 0.32, h: 0.14 }, personal: { x: 0.64, y: 0.38, w: 0.26, h: 0.08 }, numero: { x: 0.64, y: 0.12, w: 0.28, h: 0.08 } },
+  },
+};
+let tipoDoc = 'dni';
+function pintaDocumento() {
+  const d = DOC[tipoDoc];
+  $('c-nueva').classList.toggle('pasaporte', tipoDoc === 'pasaporte');
+  for (const t of Object.keys(DOC)) { $('doc-' + t).classList.toggle('on', t === tipoDoc); $('doc-' + t).setAttribute('aria-pressed', t === tipoDoc); }
+  if (!archivoA) $('zona-marca-titulo').textContent = d.zona;
+  $('cam-texto').textContent = d.foto; $('que-minimo').textContent = d.minimo; $('que-recomendado').textContent = d.recomendado;
+  $('nota-modos').classList.toggle('oculto', tipoDoc !== 'pasaporte');
+  $('reverso-elegido').classList.toggle('oculto', !archivoR || tipoDoc === 'pasaporte');
+  $('atajos').innerHTML = Object.entries(d.atajos).map(([t, n]) => `<button type="button" class="btn" id="at-${t}" onclick="atajo('${t}')">${n}</button>`).join('');
+}
+function eligeDocumento(t) {
+  if (t === tipoDoc || $('e-preparar').textContent) return;
+  tipoDoc = t; pintaDocumento(); olvidaCaras();
+}
+/* La app ha leído el otro tipo de documento: se repite el encuadre con el correcto (la entrega se conserva) */
+async function cambiaDocumento(t) { eligeDocumento(t); pasoMarca(1); await prepararMarca(); }
+/* Pasaporte abierto: la página de datos es la mitad de abajo */
+function soloPaginaDatos() {
+  const i = Math.max(0, caras.findIndex(c => (c.avisos || []).includes('DOS_PAGINAS'))), c = caras[i];
+  const q = (c.recortar ? c.esquinas : [[0, 0], [1, 0], [1, 1], [0, 1]]).map(p => aPantalla(p, c.giro));
+  const orden = [0, 1, 2, 3].sort((a, b) => q[a][1] - q[b][1]), arriba = orden.slice(0, 2), abajo = orden.slice(2);
+  arriba.sort((a, b) => q[a][0] - q[b][0]); abajo.sort((a, b) => q[a][0] - q[b][0]);
+  arriba.forEach((k, n) => { const b = q[abajo[n]]; q[k] = [(q[k][0] + b[0]) / 2, (q[k][1] + b[1]) / 2]; });
+  c.esquinas = q.map(p => aOriginal(p, c.giro)); c.movidas = true;
+  abreEncuadre(i);
+}
 const nombreCara = i => caras.length === 1 ? 'Documento' : caras.length > 2 ? `Página ${i + 1}` : i ? 'Reverso' : 'Anverso';
 const enCara = i => caras.length === 1 ? 'el documento' : caras.length > 2 ? `la página ${i + 1}` : i ? 'el reverso' : 'el anverso';
 
@@ -1148,21 +1197,22 @@ async function prepararMarca() {
   $('e-preparar').textContent = 'Buscando el contorno del documento…';
   try {
     if (!subidaA) subidaA = await reduceFoto(archivoA);
-    if (archivoR && !subidaR) subidaR = await reduceFoto(archivoR);
+    if (tipoDoc === 'pasaporte') subidaR = null;              // una sola página
+    else if (archivoR && !subidaR) subidaR = await reduceFoto(archivoR);
     if (ses !== sesionCopia) return;
     const fd = new FormData(); fd.append('archivo', subidaA); if (subidaR) fd.append('reverso', subidaR);
-    fd.append('ocr', 'false'); fd.append('detectar', 'true');
+    fd.append('ocr', 'false'); fd.append('detectar', 'true'); fd.append('documento', tipoDoc);
     const d = await api('/api/marca/preparar', { method: 'POST', body: fd });
     if (ses !== sesionCopia) return;
     tiposZona = d.tipos; modosZona = d.modos;
     const pdf = /\.pdf$/i.test(subidaA.name);
     caras = d.paginas.map((p, i) => {
-      const prop = p.ancho / p.alto, yaRecortada = !p.esquinas && prop > 1.5 && prop < 1.68;
+      const prop = p.ancho / p.alto, yaRecortada = !p.esquinas && (tipoDoc === 'dni' ? prop > 1.5 && prop < 1.68 : prop > 1.36 && prop < 1.48);
       const m = yaRecortada ? 0 : 0.1;
       return { archivo: pdf || !i ? subidaA : subidaR, pagina: pdf ? i : null, original: p.imagen,
         contorno: p.esquinas || null, yaRecortada, esquinas: p.esquinas ? p.esquinas.map(q => [...q]) : [[m, m], [1 - m, m], [1 - m, 1 - m], [m, 1 - m]],
         movidas: false, recortar: false, clave: null, base: null, giro: 0, imagen: '', w: 1, h: 1,
-        propuestas: [], zonas: [], descartes: [], estado: 'pendiente', autoGiro: true, ctrl: null, espera: null };
+        leido: '', avisos: [], propuestas: [], zonas: [], descartes: [], estado: 'pendiente', autoGiro: true, ctrl: null, espera: null };
     });
     listoEntrega();
     await abreEncuadre(0);
@@ -1181,10 +1231,12 @@ async function abreEncuadre(i) {
   const im = await imagenGirada(c.original, c.giro);
   if (ses !== sesionCopia || caraEnc !== i) return;
   $('enc-foto').src = im.src; c.encSrc = im.src;
-  $('enc-titulo').textContent = caras.length > 1 ? `Encuadra ${enCara(i)} (${i + 1} de ${caras.length})` : 'Encuadra el documento';
+  $('enc-titulo').textContent = tipoDoc === 'pasaporte' && caras.length === 1 ? 'Encuadra la página de datos' : caras.length > 1 ? `Encuadra ${enCara(i)} (${i + 1} de ${caras.length})` : 'Encuadra el documento';
   pasoMarca(1, true); pintaEncuadre();
 }
 function textoEncuadre(c) {
+  if (tipoDoc === 'pasaporte' && !c.movidas) return (c.contorno ? 'Contorno encontrado. ' : 'No he encontrado el contorno. ')
+    + 'Los puntos amarillos deben quedar en las esquinas de la página de datos, la de la foto y los códigos, sin la otra página.';
   if (c.movidas) return 'Esquinas ajustadas a mano. Al continuar, se quita el fondo y el documento queda recto.';
   if (c.contorno) return 'Contorno encontrado. Si no coincide, arrastra los puntos amarillos hasta las esquinas del documento.';
   if (c.yaRecortada) return 'Parece que la imagen ya está recortada. Si no, arrastra los puntos amarillos hasta las esquinas del documento.';
@@ -1274,7 +1326,7 @@ async function confirmaEncuadre(recortar) {
       }
       const im = await imagenGirada(base, c.giro);
       if (ses !== sesionCopia) return;
-      Object.assign(c, { base, imagen: im.src, w: im.w, h: im.h, clave, propuestas: [], zonas: [], descartes: [], estado: 'pendiente' });
+      Object.assign(c, { base, imagen: im.src, w: im.w, h: im.h, clave, leido: '', avisos: [], propuestas: [], zonas: [], descartes: [], estado: 'pendiente' });
       historia = [];
     } catch (e) { if (ses === sesionCopia) msg('m-encuadre', 'error', esc(e.message)); return; }
     finally {
@@ -1288,7 +1340,7 @@ async function confirmaEncuadre(recortar) {
 function formularioCara(c) {
   const fd = new FormData(); fd.append('archivo', c.archivo);
   if (c.pagina !== null) fd.append('pagina', c.pagina);
-  fd.append('giros', JSON.stringify([c.giro])); fd.append('esquinas', JSON.stringify([c.recortar ? c.esquinas : null]));
+  fd.append('documento', tipoDoc); fd.append('giros', JSON.stringify([c.giro])); fd.append('esquinas', JSON.stringify([c.recortar ? c.esquinas : null]));
   return fd;
 }
 
@@ -1315,7 +1367,7 @@ async function buscarZonas(i) {
       aplicaGiro(c, p.giro_extra, im);
       c.clave = JSON.stringify([c.recortar, c.recortar ? c.esquinas : 0, c.giro]);
     }
-    c.autoGiro = false; c.estado = p.agotado ? 'agotado' : 'hecho'; c.propuestas = p.zonas;
+    c.autoGiro = false; c.estado = p.agotado ? 'agotado' : 'hecho'; c.propuestas = p.zonas; c.leido = p.leido; c.avisos = p.avisos;
     // También en los pasos de «Deshacer»: deshacer nunca destapa lo que ha encontrado la búsqueda
     c.zonas = mezcla(c.zonas, c.descartes, c.propuestas, modoActual);
     for (const h of historia) { const s = h.caras[i]; s.zonas = mezcla(s.zonas, s.descartes, c.propuestas, h.modo); }
@@ -1336,7 +1388,7 @@ setInterval(() => { if (buscando() && !$('ms-tapar').classList.contains('oculto'
 let notaAtajo = '';
 function pintaEstado() {
   ['minimo', 'recomendado', 'manual'].forEach(m => { $('modo-' + m).classList.toggle('on', m === modoActual); $('modo-' + m).setAttribute('aria-pressed', m === modoActual); });
-  for (const t of ['foto', 'domicilio', 'firma']) { const on = caras.some(c => c.zonas.some(z => z.tipo === t)); $('at-' + t).classList.toggle('on', on); $('at-' + t).setAttribute('aria-pressed', on); }
+  for (const t of Object.keys(DOC[tipoDoc].atajos)) { const on = caras.some(c => c.zonas.some(z => z.tipo === t)); $('at-' + t).classList.toggle('on', on); $('at-' + t).setAttribute('aria-pressed', on); }
   listoMarca();
   if (!caras.length || !$('m-tapar').checked) return;
   const lista = xs => xs.length > 1 ? xs.slice(0, -1).join(', ') + ' y ' + xs.at(-1) : xs[0];
@@ -1355,8 +1407,19 @@ function pintaEstado() {
     const faltan = (modosZona[modoActual] || []).filter(t => !hallados.has(t)).map(t => tiposZona[t].toLowerCase());
     if (modoActual === 'manual' && !mal.length) partes.push('Modo manual: usa los botones de abajo para tapar lo que quieras.');
     else if (faltan.length) partes.push(`No he encontrado: <b>${faltan.map(esc).join(', ')}</b>. Si aparece en tu documento, tápalo con «Tapar otra parte».`);
-    else if (modoActual !== 'manual') partes.push('He encontrado todo lo de este modo. Comprueba que cada recuadro tape bien su dato.');
+    else if (modoActual !== 'manual' && !(modoActual === 'recomendado' && caras.some(c => c.avisos.length))) partes.push('He encontrado todo lo de este modo. Comprueba que cada recuadro tape bien su dato.');
     if (mal.length || (faltan.length && modoActual !== 'manual')) tipo = 'aviso';
+    const leidos = new Set(caras.map(c => c.leido).filter(Boolean)), otro = tipoDoc === 'dni' ? 'pasaporte' : 'dni';
+    if (leidos.has(otro) && !leidos.has(tipoDoc)) {
+      tipo = 'aviso';
+      partes.unshift(`<b>Esto parece ${otro === 'dni' ? 'un DNI o NIE' : 'un pasaporte'}</b>, y has elegido ${tipoDoc === 'dni' ? 'DNI o NIE' : 'pasaporte'}: se taparían otros datos.<br><button class="btn" onclick="cambiaDocumento('${otro}')">Cambiar a ${otro === 'dni' ? 'DNI o NIE' : 'pasaporte'}</button><br>`);
+    } else if (caras.some(c => c.avisos.includes('DOS_PAGINAS'))) {
+      tipo = 'aviso';
+      partes.unshift('<b>Parece que has encuadrado las dos páginas del pasaporte.</b> Solo hace falta la de los datos.<br><button class="btn" onclick="soloPaginaDatos()">Quedarme con la página de datos</button><br>');
+    }
+    const extra = modoActual === 'recomendado' ? [...new Set(caras.flatMap(c => c.avisos))].filter(a => a !== 'DOS_PAGINAS') : [];
+    if (extra.length) { tipo = 'aviso'; partes.push(...extra.map(esc)); }
+    if (leidos.has(otro) && !leidos.has(tipoDoc)) partes.length = 1;      // con el documento equivocado, lo demás confunde
     html = partes.join(' ') + (mal.length ? '<br><button class="btn" onclick="reintentaBusqueda()">Buscar otra vez</button>' : '');
   }
   if (notaAtajo) html += `<br>${esc(notaAtajo)}`;
@@ -1398,8 +1461,7 @@ function quitaZona(id) {
   if (z.tipo !== 'manual') c.descartes.push({ ...(z.origen || rect(z)), tipo: z.tipo });
   c.zonas = c.zonas.filter(x => x !== z); selZona = null; pintaEditor(); pintaEstado();
 }
-/* Si la búsqueda no lo ha encontrado, se coloca donde suele estar en un DNI y se avisa */
-const SITIO = { foto: { x: 0.03, y: 0.2, w: 0.31, h: 0.56 }, firma: { x: 0.34, y: 0.7, w: 0.3, h: 0.18 }, domicilio: { x: 0.03, y: 0.06, w: 0.58, h: 0.24 } };
+/* Si la búsqueda no lo ha encontrado, se coloca donde suele estar y se avisa */
 function atajo(tipo) {
   guardaPaso();
   if (caras.some(c => c.zonas.some(z => z.tipo === tipo))) {
@@ -1420,8 +1482,9 @@ function atajo(tipo) {
     });
     if (!hecho) {
       caraVista = tipo === 'domicilio' && caras.length > 1 ? 1 : 0; selZona = sigZona;
-      caras[caraVista].zonas.push({ ...SITIO[tipo], tipo, id: sigZona++, auto: false });
-      notaAtajo = `He puesto el recuadro de ${tipo} en un sitio aproximado: colócalo bien antes de seguir.`;
+      caras[caraVista].zonas.push({ ...DOC[tipoDoc].sitio[tipo], tipo, id: sigZona++, auto: false });
+      notaAtajo = `He puesto el recuadro de «${DOC[tipoDoc].atajos[tipo]}» en un sitio aproximado: colócalo bien antes de seguir.`
+        + (['personal', 'numero'].includes(tipo) ? ' Se repite en las líneas de códigos de abajo: tápalo también ahí.' : '');
     }
     enfoque = { z: 1, x: 0, y: 0 };
   }
@@ -1647,7 +1710,7 @@ async function generarMarca() {
   const tapar = $('m-tapar').checked, conMarca = $('m-con-marca').checked, ses = sesionCopia;
   const zonas = tapar ? caras.flatMap((c, i) => c.zonas.map(z => ({ pagina: i, ...rect(z), tipo: z.tipo }))) : [];
   const fd = new FormData(); fd.append('archivo', subidaA); if (subidaR) fd.append('reverso', subidaR);
-  fd.append('giros', JSON.stringify(caras.map(c => c.giro)));
+  fd.append('documento', tipoDoc); fd.append('giros', JSON.stringify(caras.map(c => c.giro)));
   fd.append('esquinas', JSON.stringify(caras.map(c => c.recortar ? c.esquinas : null)));
   fd.append('destinatario', $('m-dest').value); fd.append('finalidad', $('m-fin').value);
   fd.append('fecha', $('m-fecha').value); fd.append('formato', $('m-formato').value);
@@ -1681,12 +1744,12 @@ async function generarMarca() {
   finally { $('e-marca').textContent = ''; listoMarca(); }
 }
 function volverATapar() { pasoMarca(3); }
-pintaEstado();
+pintaDocumento(); pintaEstado();
 function otraMarca() {
   if (urlMarca) { URL.revokeObjectURL(urlMarca); urlMarca = null; }
   ['archivo-marca', 'archivo-reverso', 'cam-anverso', 'cam-reverso'].forEach(id => { $(id).value = ''; });
   archivoA = archivoR = subidaA = subidaR = null; $('reverso-elegido').classList.add('oculto'); $('img-marca').removeAttribute('src');
-  $('zona-marca-titulo').textContent = 'Suelta aquí la foto del anverso, o un PDF con las dos caras';
+  pintaDocumento();
   $('zona-marca-sub').textContent = 'o púlsalo para elegirlo · PDF, JPG, PNG o TIFF';
   $('b-preparar').disabled = true; msg('m-marca'); msg('m-preparar');
   ['m-dest', 'm-fin', 'm-contacto', 'm-notas'].forEach(id => { $(id).value = ''; });
@@ -1711,7 +1774,7 @@ async function cargarRegistro() {
 }
 const ESTADO_COPIA = { entregada: 'Entregada', borrado_solicitado: 'Borrado solicitado', borrado_confirmado: 'Borrado confirmado' };
 const MEDIO_COPIA = { correo: 'por correo', whatsapp: 'por WhatsApp', en_mano: 'en mano', web_app: 'por su web o app', otro: '' };
-const NOMBRE_TAPADO = { soporte: 'soporte', equipo: 'equipo', firma: 'firma', padres: 'padres', foto: 'foto', domicilio: 'domicilio', manual: 'otras zonas' };
+const NOMBRE_TAPADO = { soporte: 'soporte', equipo: 'equipo', firma: 'firma', padres: 'padres', foto: 'foto', domicilio: 'domicilio', oficina: 'oficina expedidora', personal: 'número personal', numero: 'número de pasaporte', manual: 'otras zonas' };
 $('r-buscar').addEventListener('input', pintarRegistro);
 $('r-estado').addEventListener('change', pintarRegistro);
 $('r-importar').addEventListener('change', async () => {

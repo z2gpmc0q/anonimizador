@@ -158,10 +158,33 @@ def documento_identidad():
     r.save(DIR / "dni_reverso.png")
 
 
+def pasaporte():
+    """Página de datos de un pasaporte FICTICIO y genérica: solo las etiquetas y los datos, sin imitar el diseño."""
+    mono = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"
+    img = Image.new("RGB", (1712, 1205), (248, 246, 240))
+    d = ImageDraw.Draw(img)
+    d.rectangle([60, 180, 500, 760], fill=(200, 205, 210))
+    d.text((60, 40), "PASAPORTE DE EJEMPLO", font=ImageFont.truetype(FUENTE, 44), fill=(60, 60, 60))
+    for x, y, etiqueta, valor in [
+            (1180, 130, "PASAPORTE NUM", "XYZ123456"), (580, 240, "APELLIDOS / SURNAME", "PEREZ EJEMPLO"),
+            (580, 350, "NOMBRE / GIVEN NAMES", "JUAN"), (1180, 460, "NUM PERSONAL", "00000000T"),
+            (580, 570, "FECHA DE NACIMIENTO", "01 01 1980"), (1180, 680, "AUTORIDAD / AUTHORITY", "08001X1Z1"),
+            (1180, 790, "FIRMA DEL TITULAR", "")]:
+        d.text((x, y), etiqueta, font=ImageFont.truetype(FUENTE, 26), fill=(90, 90, 90))
+        d.text((x, y + 34), valor, font=ImageFont.truetype(FUENTE, 44), fill=(0, 0, 0))
+    d.line([(1200, 900), (1280, 850), (1340, 920), (1480, 860)], fill=(30, 30, 110), width=6)
+    for i, linea in enumerate(["P<ESPPEREZ<EJEMPLO<<JUAN".ljust(44, "<"),
+                               "XYZ1234560ESP8001010M3001010" + "00000000T".ljust(14, "<") + "00"]):
+        for k, letra in enumerate(linea):
+            d.text((84 + k * 35, 990 + i * 95), letra, font=ImageFont.truetype(mono, 60), fill=(0, 0, 0))
+    img.save(DIR / "pasaporte.png")
+
+
 if __name__ == "__main__":
     pdf_digital()
     escaneado()
     foto_movil()
     documento_identidad()
     foto_documento()
+    pasaporte()
     print("fixtures generados en", DIR)

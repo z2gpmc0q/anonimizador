@@ -1,5 +1,17 @@
 # Versiones
 
+## v1.10.0 — 28/12/2026
+
+**Copia DNI** admite ahora **pasaportes**.
+
+- Al empezar se elige **DNI o NIE** o **Pasaporte**. Si la app lee el otro documento, avisa y permite cambiar sin perder los datos de la entrega.
+- **Modos propios del pasaporte**: **Mínimo** (oficina expedidora), **Recomendado** (además, firma y número personal, que es el del DNI) y **Manual**. El número de pasaporte queda visible. La AEPD no tiene un criterio específico para pasaportes: se aplica el del DNI a los datos que lleva la página.
+- El **número personal se tapa también en las líneas de códigos**, donde se repite. Si esas líneas no se leen bien, la app lo dice para que se tape a mano.
+- **Atajos**: Foto, Firma, Número personal y Nº de pasaporte.
+- Una sola foto y la proporción correcta de la página (antes se estiraba como una tarjeta). Si se encuadra el pasaporte abierto por las dos páginas, se puede recortar la de los datos con un toque.
+- **Corregido:** con un pasaporte, se tapaban el número de pasaporte y la fecha de nacimiento al confundirlos con el número de soporte del DNI.
+- `POST /api/marca/preparar` y `POST /api/marca` admiten `documento` (`dni` o `pasaporte`).
+
 ## v1.9.0 — 28/12/2026
 
 **Copia DNI**: recortar y enderezar la foto, zoom y arreglos en la búsqueda y el giro.

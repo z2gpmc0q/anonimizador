@@ -372,6 +372,33 @@ def test_marca_valor_debajo_y_catalan():
     assert marca.lectura(p) >= 4 and marca.lectura([_pal("xkcd", 0, 0, 9, 9, (1, 1, 1))]) == 0
 
 
+def test_pasaporte():
+    datos = [_pal("PASAPORTE", 1180, 130, 150, 22, (1, 1, 1)), _pal("XYZ123456", 1180, 164, 250, 36, (1, 1, 2)),
+             _pal("PERSONAL", 1240, 460, 120, 22, (2, 1, 1)), _pal("00000000T", 1180, 494, 250, 36, (2, 1, 2)),
+             _pal("AUTORIDAD", 1180, 680, 150, 22, (3, 1, 1)), _pal("/", 1335, 680, 8, 22, (3, 1, 1)),
+             _pal("AUTHORITY", 1350, 680, 150, 22, (3, 1, 1)), _pal("08001X1Z1", 1180, 714, 250, 36, (3, 1, 2)),
+             _pal("FIRMA", 1180, 790, 80, 22, (4, 1, 1))]
+    # El OCR pierde los «<» del final de la segunda línea: la posición sale de la primera, que mide lo mismo
+    mrz = [_pal("P<ESPEJEMPLO<FICTICIO<<PERSONA<<<<<<<<<<<<<<", 84, 1000, 1540, 50, (5, 1, 1)),
+           _pal("XYZ1234560ESP8001010F300101000000000T", 84, 1095, 1295, 50, (6, 1, 1))]
+    zonas, avisos = marca.propone_pasaporte(datos + mrz, 1712, 1205)
+    tipos = sorted(z["tipo"] for z in zonas)
+    assert tipos == ["firma", "numero", "numero", "oficina", "personal", "personal"] and avisos == [], (tipos, avisos)
+    abajo = next(z for z in zonas if z["tipo"] == "personal" and z["y"] > 0.85)
+    assert abajo["x"] * 1712 <= 84 + 28 * 35 and (abajo["x"] + abajo["w"]) * 1712 >= 84 + 37 * 35
+    assert abajo["x"] * 1712 > 84 + 27 * 35                          # la caducidad sigue visible
+    # Sin líneas de códigos legibles hay que decirlo: el número personal sigue ahí
+    zonas, avisos = marca.propone_pasaporte(datos, 1712, 1205)
+    assert len(avisos) == 1 and "códigos" in avisos[0] and "personal" in {z["tipo"] for z in zonas}
+    _, avisos = marca.propone_pasaporte([p for p in datos if p["texto"] != "00000000T"] + mrz, 1712, 1205)
+    assert len(avisos) == 1 and "impresos" in avisos[0]
+    assert marca.tipo_documento(datos + mrz) == "pasaporte"
+    assert marca.tipo_documento([_pal("IDESPABC1234561", 0, 0, 9, 9, (1, 1, 1))]) == "dni"
+    assert marca.tipo_documento([]) == ""
+    w, h = encuadre.tamano_salida([(0, 0), (1500, 0), (1500, 1000), (0, 1000)], 2400, "pasaporte")
+    assert abs(w / h - 125 / 88) < 0.01
+
+
 def test_encuadre_esquinas():
     ok = "[[[0.1,0.1],[0.9,0.12],[0.88,0.9],[0.12,0.88]], null]"
     q = marca.valida_esquinas(ok)

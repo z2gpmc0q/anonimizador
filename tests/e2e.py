@@ -441,6 +441,35 @@ if SALIDA and st == 200:
 cuerpo, tipo = multipart_varios({"archivo": FIX / "dni_foto.jpg"}, {"esquinas": "[[[0,0],[1,1],[1,0],[0,1]]]"})
 st, _ = peticion("POST", "/api/marca/preparar", cuerpo, tipo)
 comprueba(st == 422, "esquinas cruzadas → 422")
+# Pasaporte: modos propios, número personal en los dos sitios y aviso si se elige mal el documento
+cuerpo, tipo = multipart_varios({"archivo": FIX / "pasaporte.png"}, {"documento": "pasaporte"})
+st, pas = peticion("POST", "/api/marca/preparar", cuerpo, tipo)
+p0 = pas["paginas"][0] if st == 200 else {"zonas": []}
+cuenta = [z["tipo"] for z in p0["zonas"]]
+comprueba(st == 200 and p0["leido"] == "pasaporte" and {"oficina", "firma"} <= set(cuenta) and cuenta.count("personal") == 2
+          and cuenta.count("numero") == 2 and not p0["avisos"], f"pasaporte: propone lo suyo {sorted(cuenta)} {p0.get('avisos')}")
+comprueba(st == 200 and pas["modos"]["recomendado"] == ["firma", "oficina", "personal"], "pasaporte: modos propios")
+zonas_pas = [{**z, "pagina": 0} for z in p0["zonas"] if z["tipo"] in ("oficina", "firma", "personal")]
+cuerpo, tipo = multipart_varios({"archivo": FIX / "pasaporte.png"},
+                                {**campos_dni, "documento": "pasaporte", "con_marca": "false", "registrar": "false",
+                                 "zonas": json.dumps(zonas_pas)})
+st, copia_pas = peticion("POST", "/api/marca", cuerpo, tipo, crudo=True)
+if SALIDA and st == 200:
+    (SALIDA / "pasaporte_tapado.jpg").write_bytes(copia_pas)
+tmp = Path("/tmp/copia_pas.jpg")
+tmp.write_bytes(copia_pas if st == 200 else b"")
+cuerpo, tipo = multipart_varios({"archivo": tmp}, {"documento": "pasaporte"})
+st, otra = peticion("POST", "/api/marca/preparar", cuerpo, tipo)
+quedan = [z["tipo"] for z in otra["paginas"][0]["zonas"]] if st == 200 else ["personal"]
+arriba = [z for z in (otra["paginas"][0]["zonas"] if st == 200 else []) if z["tipo"] == "personal" and z["y"] < 0.8]
+comprueba(st == 200 and "numero" in quedan and not arriba,
+          f"copia del pasaporte: el número de pasaporte se lee; el personal, no ({sorted(quedan)})")
+cuerpo, tipo = multipart_varios({"archivo": FIX / "pasaporte.png"}, {"documento": "dni"})
+st, mal = peticion("POST", "/api/marca/preparar", cuerpo, tipo)
+comprueba(st == 200 and mal["paginas"][0]["leido"] == "pasaporte", "pasaporte subido como DNI: lo detecta")
+cuerpo, tipo = multipart_varios({"archivo": FIX / "pasaporte.png"}, {"documento": "carnet"})
+st, _ = peticion("POST", "/api/marca/preparar", cuerpo, tipo)
+comprueba(st == 422, "tipo de documento no válido → 422")
 # Exportar, vaciar e importar el registro
 st, csv_export = peticion("GET", "/api/registro.csv", crudo=True)
 refs_antes = sorted(c["ref"] for c in peticion("GET", "/api/registro")[1]["copias"])

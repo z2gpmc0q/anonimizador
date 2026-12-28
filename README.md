@@ -2,7 +2,7 @@
 
 Herramienta web que corre en el NAS (Docker) para quitar los datos personales de un documento **antes** de enviarlo a un LLM externo (ChatGPT, Claude, Gemini…) y, si lo necesitas, **volver a poner los datos reales** en la respuesta del LLM.
 
-**Versión actual: v1.9.0.** Los cambios de cada versión están en [CHANGELOG.md](CHANGELOG.md) y en *Releases*. La versión instalada aparece en la cabecera de la app.
+**Versión actual: v1.10.0.** Los cambios de cada versión están en [CHANGELOG.md](CHANGELOG.md) y en *Releases*. La versión instalada aparece en la cabecera de la app.
 
 Todo el procesamiento es local: el documento no sale del NAS y el contenedor no hace ninguna conexión a Internet mientras funciona (los modelos van dentro de la imagen; GitHub la prueba en una red sin Internet antes de publicarla).
 
@@ -84,7 +84,7 @@ En GitHub, en tu repositorio `anonimizador`:
 
 1. Abre **Docker** en UGOS → **Proyecto** → **Crear**, igual que con Immich o Paperless.
 2. Nombre: `anonimizador`.
-3. Pega el contenido de `docker-compose.yml` (ya apunta a la versión actual, `v1.9.0`) y cambia `ANON_PASSWORD` por una contraseña larga (12 caracteres o más, distinta a la del NAS). Guárdala en tu gestor de contraseñas.
+3. Pega el contenido de `docker-compose.yml` (ya apunta a la versión actual, `v1.10.0`) y cambia `ANON_PASSWORD` por una contraseña larga (12 caracteres o más, distinta a la del NAS). Guárdala en tu gestor de contraseñas.
 4. **Desplegar**. UGOS descarga la imagen y arranca el contenedor. Tras 1–2 minutos, mientras carga los modelos, su estado pasa a *healthy* (en ejecución).
 
 No hay que crear carpetas ni cambiar permisos: los datos van en un volumen de Docker que se crea solo, con los permisos correctos.
@@ -147,7 +147,7 @@ Para las copias del DNI, NIE o pasaporte que entregas a una inmobiliaria, gestor
 
 La pestaña tiene dos vistas: **Nueva copia** (los pasos) y **Registro** (las copias que ya has entregado).
 
-1. **Documento.** **Copia DNI** → **Nueva copia** → sube la foto del **anverso** y, si es otra foto, la del **reverso** (o un PDF con las dos caras) → **Continuar**. En el móvil, **📷 Foto del anverso / del reverso** abre directamente la cámara.
+1. **Documento.** **Copia DNI** → **Nueva copia** → elige **DNI o NIE** o **Pasaporte** → sube la foto del **anverso** y, si es otra foto, la del **reverso** (o un PDF con las dos caras) → **Continuar**. En el móvil, **📷 Foto del anverso / del reverso** abre directamente la cámara.
    - **Encuadrar.** La app marca el contorno de cada cara. Si no coincide, arrastra los puntos amarillos hasta las esquinas (la lupa enseña lo que tapa el dedo) y pulsa **Recortar y enderezar**: quita el fondo y lo deja recto. Es lo que más ayuda a encontrar los datos. Si el documento ya llena la imagen, usa **Usar la foto sin recortar**.
 2. **Datos de la entrega.** Destinatario, finalidad y fecha (obligatorios); persona de contacto, medio de entrega (correo, WhatsApp, en mano, web o app…) y notas (opcionales). Destinatario, finalidad y contacto se autocompletan con lo que ya usaste. Aquí eliges también si se anota en el registro y cuándo recordarte pedir que la borren.
 3. **Qué hacer con la copia.** Marca una de las dos opciones o las dos. Si alguna cara sale de lado, gírala con ↺ ↻: los recuadros giran con ella.
@@ -162,6 +162,12 @@ La pestaña tiene dos vistas: **Nueva copia** (los pasos) y **Registro** (las co
    - **Añadir marca de agua** con el destinatario, la finalidad y la fecha:
      - **Fuerte**: para enviar a personas (correo, WhatsApp, en papel).
      - **Suave**: para webs que leen el DNI automáticamente. Si aun así la rechazan, sube la copia sin marca, pero **solo en su web o app oficial**.
+**Pasaporte.** Solo hace falta la foto de la página de datos (la de la foto y los códigos). Sus modos son:
+   - **Mínimo**: oficina expedidora.
+   - **Recomendado**: además, firma y número personal (el del DNI; en menores de 14 años sin DNI, el del padre, la madre o el tutor), también en las líneas de códigos de abajo. El **número de pasaporte queda visible**; si a quien recibe la copia le basta tu DNI, hazlo al revés con los atajos **Número personal** y **Nº de pasaporte**.
+   - **Manual**: eliges tú.
+
+   La AEPD no tiene un criterio específico para pasaportes: estos modos aplican el del DNI (tapar lo que no hace falta para identificarte) a los datos que fija el Real Decreto 896/2003, art. 10. Está pensado para el pasaporte español; con otros, revisa más y tapa a mano. Si la app avisa de que no ha leído las líneas de códigos, tapa ahí el número personal.
 4. **Generar la copia** → comprueba la vista previa → **Descargar**. Con dos caras sale un solo JPG (una debajo de otra) o un PDF de dos páginas.
 
 Lo tapado y la marca se **aplanan a imagen**: no se pueden quitar editando el archivo. La copia sale sin EXIF ni metadatos y **el documento no se guarda en el NAS**.
@@ -201,7 +207,7 @@ Lo único que hay en GitHub es el código y la imagen, públicos y sin datos tuy
 
 ## Mantenimiento
 
-- **Versiones**: el compose usa una versión fija (`…/anonimizador:v1.9.0`). El número sale del archivo `VERSION`; cuando cambia, GitHub crea la versión en **Releases** con sus cambios (también en `CHANGELOG.md`). Las reconstrucciones semanales actualizan la imagen de la misma versión con los parches de seguridad.
+- **Versiones**: el compose usa una versión fija (`…/anonimizador:v1.10.0`). El número sale del archivo `VERSION`; cuando cambia, GitHub crea la versión en **Releases** con sus cambios (también en `CHANGELOG.md`). Las reconstrucciones semanales actualizan la imagen de la misma versión con los parches de seguridad.
 - **Actualizar**: en la app Docker de UGOS, edita el proyecto `anonimizador`, cambia el número de versión en la línea `image:` y vuelve a desplegarlo. Al cambiar el número, UGOS descarga la imagen nueva sí o sí. Los datos y las listas se conservan.
 - **Dependencias fijas** (desde v1.1.1): `constraints.txt` fija la versión exacta de todos los paquetes de Python, y el `Dockerfile` la de torch, los modelos de spaCy y la revisión del modelo GLiNER. Dos compilaciones del mismo commit instalan lo mismo; la reconstrucción semanal solo cambia los parches de Debian de la imagen base (`python:3.12-slim-trixie`). Para actualizar dependencias:
   1. Cambiar los rangos en `requirements.txt` (o la versión en el `Dockerfile`) y regenerar `constraints.txt` con lo que instala la imagen nueva: `docker run --rm --entrypoint pip ghcr.io/z2gpmc0q/anonimizador:<commit> freeze --exclude torch --exclude es-core-news-lg --exclude ca-core-news-md --exclude en-core-web-md`.
