@@ -3,7 +3,7 @@
 1. `prepara`: convierte el documento (anverso y reverso, o un PDF) en imágenes y, con
    el OCR, propone las zonas que conviene tapar (número de soporte, también donde se
    repite en la zona de códigos; equipo de expedición; nombre de los padres; firma).
-   El usuario las revisa y ajusta en la web.
+   Antes, la foto se puede recortar y enderezar (encuadre.py). El usuario lo ajusta en la web.
 2. `genera`: tapa en negro las zonas elegidas, escribe «SOLO PARA: destinatario ·
    FINALIDAD: … · fecha» y lo aplana a imagen, para que ni lo tapado ni la marca se
    puedan quitar editando el archivo.
@@ -28,8 +28,11 @@ import secrets
 import subprocess
 import tempfile
 import unicodedata
+import time
 from datetime import date
 from pathlib import Path
+
+from . import encuadre
 
 EXT_IMAGEN = {".jpg", ".jpeg", ".png", ".tif", ".tiff"}
 EXT_ADMITIDAS = EXT_IMAGEN | {".pdf"}
@@ -39,6 +42,8 @@ MAX_ZONAS = 40
 MAX_LADO_PX = 2400        # resolución de salida (lado mayor); de sobra para leer un DNI
 LADO_PREVIA_PX = 1200     # vista previa que se manda al navegador para ajustar las zonas
 DPI_PDF = 200
+LADO_RECORTE_PX = 4000    # resolución de trabajo del PDF antes de recortarlo
+OCR_MAX_S = 20.0          # tope de la búsqueda de cada cara: si no acaba, se avisa y se tapa a mano
 ANGULO = -30              # grados; negativo = texto subiendo hacia la derecha
 
 INTENSIDADES = {
@@ -55,6 +60,8 @@ TIPOS_ZONA = {
     "equipo": "Equipo de expedición",
     "firma": "Firma",
     "padres": "Nombre de los padres",
+    "foto": "Foto",
+    "domicilio": "Domicilio",
     "manual": "Zona añadida",
 }
 MODOS = {
@@ -201,18 +208,71 @@ def _trozo(p: dict, desde: int, hasta: int, largo: int) -> dict:
     return {**p, "x": round(p["x"] + desde * ancho), "w": max(1, round((hasta - desde) * ancho))}
 
 
-def _resto_linea(palabras: list[dict], etiqueta: dict) -> list[dict]:
-    """Palabras a la derecha de la etiqueta en su línea; si no hay, las de la línea de debajo."""
-    derecha = [p for p in palabras if p["linea"] == etiqueta["linea"] and p["x"] > etiqueta["x"] + etiqueta["w"] / 2
-               and p is not etiqueta]
-    if derecha:
-        return derecha
-    debajo = [p for p in palabras if 0 < p["y"] - (etiqueta["y"] + etiqueta["h"]) < 2.5 * etiqueta["h"]
-              and p["x"] + p["w"] > etiqueta["x"] - etiqueta["h"]]
-    if not debajo:
-        return []
-    primera = min(debajo, key=lambda p: p["y"])["linea"]
-    return [p for p in debajo if p["linea"] == primera]
+ETIQUETAS = ("LUGAR", "LLOC", "HIJO", "HIJA", "FILL", "EQUIP", "SOPORT", "NOMBRE", "APELLID", "NACIMIENTO", "NAIXEMENT", "SEXO",
+             "NACIONALIDAD", "VALIDEZ", "EMISION", "FIRMA", "DNI", "FECHA", "PROVINCIA", "IDESP")
+
+
+def _es_etiqueta(texto: str) -> bool:
+    return _norm(texto).startswith(ETIQUETAS)
+
+
+def _bloque_debajo(palabras: list[dict], etiqueta: dict, max_lineas: int = 3) -> list[dict]:
+    """Hasta `max_lineas` líneas bajo la etiqueta (y en su columna), hasta la etiqueta siguiente."""
+    h = etiqueta["h"]
+    lineas: list[list[dict]] = []
+    for p in sorted(palabras, key=lambda p: p["y"] + p["h"] / 2):
+        if p["y"] < etiqueta["y"] + 0.8 * h or p["x"] + p["w"] < etiqueta["x"] - h:
+            continue
+        if lineas and p["y"] + p["h"] / 2 - max(q["y"] + q["h"] / 2 for q in lineas[-1]) < 0.6 * p["h"]:
+            lineas[-1].append(p)
+        else:
+            lineas.append([p])
+    bloque, fondo = [], etiqueta["y"] + h
+    for linea in lineas:
+        linea.sort(key=lambda p: p["x"])
+        # Solo palabras seguidas desde la columna de la etiqueta (sin saltar a la columna de al lado)
+        seguidas = []
+        for p in linea:
+            if not seguidas and p["x"] > etiqueta["x"] + etiqueta["w"] + 3 * h:
+                break
+            if seguidas and p["x"] - (seguidas[-1]["x"] + seguidas[-1]["w"]) > 3 * max(h, p["h"]):
+                break
+            seguidas.append(p)
+        if not seguidas:
+            continue
+        if _es_etiqueta(seguidas[0]["texto"]) or min(p["y"] for p in seguidas) - fondo > 3 * h:
+            break
+        bloque += seguidas
+        fondo = max(p["y"] + p["h"] for p in seguidas)
+        max_lineas -= 1
+        if not max_lineas:
+            break
+    return bloque
+
+
+# Palabras que acompañan a una etiqueta (también en catalán, gallego, euskera e inglés): no son el valor
+ACOMPANAN = {"", "/", "DE", "A", "/A", "O", "DEL", "DELA", "FILLA", "FILL", "FILL/A", "FILLO/A", "HIJO/A", "HIJA", "SEME",
+             "ALABA", "NUM", "SUPPORT", "SOPORT", "SOPORTE", "EQUIP", "EQUIPO", "EXPEDICION"}
+
+
+def _valor(palabras: list[dict], etiqueta: dict, vale=None) -> list[dict]:
+    """El dato de una etiqueta: a su derecha o, si ahí solo sigue el rótulo, en la línea de debajo."""
+    derecha = [p for p in palabras if p["linea"] == etiqueta["linea"] and p is not etiqueta
+               and p["x"] > etiqueta["x"] + etiqueta["w"] / 2]
+    derecha = [p for p in derecha if _norm(p["texto"]) not in ACOMPANAN and not _es_etiqueta(p["texto"])]
+    debajo = _bloque_debajo(palabras, etiqueta, 1)
+    if vale:
+        for grupo in (derecha, debajo):
+            validos = [p for p in grupo if vale(_norm(p["texto"]))]
+            if validos:
+                return validos
+    return derecha or debajo
+
+
+def lectura(palabras: list[dict]) -> int:
+    """Cuántas etiquetas propias de un documento de identidad se leen (0 = cara mal orientada o ilegible)."""
+    vistas = {e for p in palabras for e in (*ETIQUETAS, "DOMICILI", "ESPANA", "IDENTIDAD") if e in _norm(p["texto"])}
+    return len(vistas) + 2 * any(RE_MRZ.match(_norm(p["texto"])) for p in palabras)
 
 
 def propone_zonas(palabras: list[dict], ancho: int, alto: int) -> list[dict]:
@@ -239,29 +299,31 @@ def propone_zonas(palabras: list[dict], ancho: int, alto: int) -> list[dict]:
             if i >= 0 and RE_MRZ.match(t):
                 zonas.append(("soporte", _caja([_trozo(p, i, i + len(s) + 1, len(t))])))
         if "SOPORT" in t:
-            resto = [q for q in _resto_linea(palabras, p) if RE_SOPORTE.search(_norm(q["texto"]))] \
-                or _resto_linea(palabras, p)
+            resto = _valor(palabras, p, lambda t: RE_SOPORTE.search(t))
             if resto:
                 zonas.append(("soporte", _caja(resto)))
-        elif t.startswith("EQUIPO"):
-            resto = _resto_linea(palabras, p)
-            valor = [q for q in resto if RE_EQUIPO.fullmatch(_norm(q["texto"]))]
-            if valor or resto:
-                zonas.append(("equipo", _caja(valor or resto[:2])))
-        elif t.startswith("HIJO"):
-            resto = [q for q in _resto_linea(palabras, p) if _norm(q["texto"]) not in {"DE", "A", "/A", "DE:"}]
+        elif t.startswith("EQUIP"):
+            valor = _valor(palabras, p, lambda t: RE_EQUIPO.fullmatch(t))
+            if valor:
+                zonas.append(("equipo", _caja(valor[:2])))
+        elif t.startswith(("HIJO", "HIJA", "FILL")):
+            resto = _valor(palabras, p)
             if resto:
                 zonas.append(("padres", _caja(resto)))
+        elif t.startswith("DOMICILI"):
+            bloque = _bloque_debajo(palabras, p)
+            if bloque:
+                zonas.append(("domicilio", _caja(bloque)))
         elif t in {"FIRMA", "SIGNATURA", "SIGNATURE"}:
             # La firma no es texto: se propone un recuadro junto a la etiqueta; el usuario lo ajusta
             x0, y0, x1, y1 = _caja([p])
             hl = y1 - y0
-            zonas.append(("firma", (x0, y0, min(ancho, x0 + max(8 * (x1 - x0), 12 * hl)), min(alto, y1 + 3.5 * hl))))
+            zonas.append(("firma", (x0, y0, min(ancho, x0 + max(8 * (x1 - x0), 12 * hl)), min(alto, y1 + 5.5 * hl))))
         for m in RE_EQUIPO.finditer(t):
-            if t.startswith("EQUIPO") or RE_MRZ.match(t) or RE_SOPORTE.fullmatch(t):
+            if t.startswith("EQUIP") or RE_MRZ.match(t) or RE_SOPORTE.fullmatch(t):
                 continue
             # Valor del equipo suelto, sin etiqueta leída: solo si hay una etiqueta EQUIPO cerca
-            if any(_norm(q["texto"]).startswith("EQUIPO") and abs(q["y"] - p["y"]) < 3 * p["h"] for q in palabras):
+            if any(_norm(q["texto"]).startswith("EQUIP") and abs(q["y"] - p["y"]) < 3 * p["h"] for q in palabras):
                 zonas.append(("equipo", _caja([_trozo(p, m.start(), m.end(), len(t))])))
 
     # Margen alrededor; las cajas del mismo tipo que se solapan se unen en una
@@ -304,14 +366,15 @@ def valida_giros(texto_json: str) -> list[int]:
     return [int(g) for g in giros]
 
 
-def carga(archivos: list[tuple[bytes, str]], giros: list[int] | None = None):
-    """[(datos, extensión)] → [(pixmap RGB, ancho de página en puntos)], lado mayor ≤ MAX_LADO_PX.
+def valida_esquinas(texto_json: str) -> list:
+    try:
+        return encuadre.valida_esquinas(texto_json, MAX_PAGINAS)
+    except encuadre.ErrorEncuadre as e:
+        raise ErrorMarca(str(e))
 
-    Admite una o varias imágenes (anverso, reverso) o un único PDF. `giros[i]` gira la página i
-    (0, 90, 180 o 270 grados en el sentido de las agujas del reloj).
-    """
-    giros = giros or []
-    giro = lambda i: giros[i] if i < len(giros) else 0  # noqa: E731
+
+def _imagenes(archivos: list[tuple[bytes, str]], pagina: int | None = None, para_recortar=lambda i: False):
+    """[(datos, extensión)] → [(imagen RGB, ancho en puntos o None)], sin recortar, girar ni reducir."""
     import fitz
     from PIL import Image, ImageOps
 
@@ -329,16 +392,9 @@ def carga(archivos: list[tuple[bytes, str]], giros: list[int] | None = None):
             try:
                 with Image.open(io.BytesIO(datos)) as im:
                     im = ImageOps.exif_transpose(im)        # fotos del móvil: orientación correcta
-                    im = im.convert("RGB")
-                    if giro(len(paginas)):
-                        im = im.rotate(-giro(len(paginas)), expand=True)
-                    im.thumbnail((MAX_LADO_PX, MAX_LADO_PX))
-                    buf = io.BytesIO()
-                    im.save(buf, "PNG")                     # se vuelve a codificar: sin EXIF
+                    paginas.append((im.convert("RGB"), None))
             except Exception:
                 raise ErrorMarca("No se puede leer la imagen.")
-            pix = fitz.Pixmap(buf.getvalue())
-            paginas.append((pix, min(595.0, pix.width * 72 / 150)))
             continue
         try:
             doc = fitz.open(stream=datos, filetype="pdf")
@@ -349,39 +405,132 @@ def carga(archivos: list[tuple[bytes, str]], giros: list[int] | None = None):
                 raise ErrorMarca("El PDF está protegido con contraseña.")
             if doc.page_count > MAX_PAGINAS:
                 raise ErrorMarca(f"Demasiadas páginas ({doc.page_count}); el máximo es {MAX_PAGINAS}.")
-            for p in doc:
-                g = giro(len(paginas))
-                zoom = min(DPI_PDF / 72, MAX_LADO_PX / max(p.rect.width, p.rect.height))
-                ancho_pt = p.rect.height if g in (90, 270) else p.rect.width
-                paginas.append((p.get_pixmap(matrix=fitz.Matrix(zoom, zoom).prerotate(g), alpha=False), ancho_pt))
+            for n, p in enumerate(doc):
+                if pagina is not None and n != pagina:
+                    continue
+                mayor = max(p.rect.width, p.rect.height)
+                zoom = (min(2.5 * DPI_PDF / 72, LADO_RECORTE_PX / mayor) if para_recortar(len(paginas))
+                        else min(DPI_PDF / 72, MAX_LADO_PX / mayor))
+                pix = p.get_pixmap(matrix=fitz.Matrix(zoom, zoom), alpha=False)
+                paginas.append((Image.frombytes("RGB", (pix.width, pix.height), pix.samples), p.rect.width))
+    if pagina is not None and not paginas:
+        raise ErrorMarca("Esa página no existe.")
     return paginas
 
 
-def _ocr(pix) -> list[dict]:
+def carga(archivos: list[tuple[bytes, str]], giros: list[int] | None = None, esquinas: list | None = None,
+          pagina: int | None = None):
+    """[(datos, extensión)] → [(pixmap RGB, ancho de página en puntos)], lado mayor ≤ MAX_LADO_PX.
+
+    Admite una o varias imágenes (anverso, reverso) o un único PDF. A cada página i se le aplica
+    primero el recorte `esquinas[i]` (cuatro puntas en fracciones de la imagen original, o None) y
+    después `giros[i]` (0, 90, 180 o 270 grados en el sentido de las agujas del reloj).
+    Con `pagina` se carga solo esa página del PDF (y las listas llevan un único elemento).
+    """
+    import fitz
+
+    giros, esquinas = giros or [], esquinas or []
+    recorte = lambda i: esquinas[i] if i < len(esquinas) else None  # noqa: E731
+    salida = []
+    for i, (im, ancho_pt) in enumerate(_imagenes(archivos, pagina, lambda i: bool(recorte(i)))):
+        g = giros[i] if i < len(giros) else 0
+        if recorte(i):
+            im, ancho_pt = encuadre.endereza(im, recorte(i), MAX_LADO_PX), None
+        ancho, alto = im.size
+        if g:
+            im = im.rotate(-g, expand=True)
+        im.thumbnail((MAX_LADO_PX, MAX_LADO_PX))
+        if ancho_pt is None:
+            ancho_pt = min(595.0, im.width * 72 / 150)
+        elif g in (90, 270):
+            ancho_pt = ancho_pt * alto / ancho
+        # Solo los píxeles: sin EXIF ni metadatos
+        salida.append((fitz.Pixmap(fitz.csRGB, im.width, im.height, im.tobytes(), False), ancho_pt))
+    return salida
+
+
+def _ocr(pix, limite: float) -> list[dict]:
     """Palabras con su posición (Tesseract, modo texto disperso: va bien en tarjetas)."""
+    if limite < 0.5:
+        raise subprocess.TimeoutExpired("tesseract", limite)
     with tempfile.TemporaryDirectory(prefix="marca_") as d:
         ruta = Path(d) / "p.png"
         pix.save(str(ruta))
         r = subprocess.run(["tesseract", str(ruta), "stdout", "-l", "spa+eng", "--psm", "11", "tsv"],
-                           capture_output=True, text=True, timeout=120)
+                           capture_output=True, text=True, timeout=limite)
     if r.returncode != 0:
         return []
     return lee_tsv(r.stdout)
 
 
-def prepara(archivos: list[tuple[bytes, str]], giros: list[int] | None = None, ocr: bool = True) -> list[dict]:
-    """Vista previa de cada página y, si `ocr`, zonas propuestas para tapar (se ajustan en la web)."""
+def _a_pillow(pix):
+    from PIL import Image
+
+    return Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
+
+
+def _gira(pix, g: int):
     import fitz
 
+    im = _a_pillow(pix).rotate(-g, expand=True)
+    return fitz.Pixmap(fitz.csRGB, im.width, im.height, im.tobytes(), False)
+
+
+def busca_zonas(pix, auto_giro: bool = False, max_s: float = OCR_MAX_S) -> dict:
+    """Zonas propuestas para una cara: {zonas, giro_extra, agotado}.
+
+    Si no se reconoce ninguna etiqueta y `auto_giro`, prueba las otras orientaciones: `giro_extra` es
+    lo que hay que girar además (las zonas ya vienen en esa orientación). Nunca pasa de `max_s`.
+    """
+    fin = time.monotonic() + max_s
+    mejor = (0, [], pix, -1)
+    agotado = False
+    # Una tarjeta es apaisada: si la cara está de pie, primero de lado; si no, del revés
+    otras = [90, 270, 180] if pix.height > pix.width else [180, 90, 270]
+    for g in [0] + (otras if auto_giro else []):
+        try:
+            cara = _gira(pix, g) if g else pix
+            palabras = _ocr(cara, fin - time.monotonic())
+        except subprocess.TimeoutExpired:
+            agotado = mejor[3] < 1
+            break
+        n = lectura(palabras)
+        if n > mejor[3]:
+            mejor = (g, palabras, cara, n)
+        if n >= 2:
+            break
+    g, palabras, cara, n = mejor
+    if n < 1:
+        g, cara = 0, pix      # no se ha leído nada en ninguna orientación: se deja como estaba
+    zonas = propone_zonas(palabras, cara.width, cara.height) if palabras else []
+    foto = encuadre.busca_foto(_a_pillow(cara))
+    if foto:
+        zonas.append(dict(zip(("tipo", "x", "y", "w", "h"), ("foto", *foto))))
+    return {"zonas": zonas, "giro_extra": g, "agotado": agotado}
+
+
+def _previa(pix) -> str:
+    import fitz
+
+    escala = min(1.0, LADO_PREVIA_PX / max(pix.width, pix.height))
+    previa = fitz.Pixmap(pix, round(pix.width * escala), round(pix.height * escala), None) if escala < 1 else pix
+    return "data:image/jpeg;base64," + base64.b64encode(previa.tobytes("jpg", jpg_quality=82)).decode()
+
+
+def prepara(archivos: list[tuple[bytes, str]], giros: list[int] | None = None, ocr: bool = True,
+            esquinas: list | None = None, pagina: int | None = None, detectar: bool = False,
+            auto_giro: bool = False) -> list[dict]:
+    """Vista previa de cada página y, según se pida, su contorno (`detectar`, en la imagen sin recortar
+    ni girar) y las zonas propuestas para tapar (`ocr`). Todo se ajusta después en la web."""
     salida = []
-    for pix, _ in carga(archivos, giros):
-        zonas = propone_zonas(_ocr(pix), pix.width, pix.height) if ocr else []
-        escala = min(1.0, LADO_PREVIA_PX / max(pix.width, pix.height))
-        previa = fitz.Pixmap(pix, round(pix.width * escala), round(pix.height * escala), None) if escala < 1 else pix
-        salida.append({
-            "imagen": "data:image/jpeg;base64," + base64.b64encode(previa.tobytes("jpg", jpg_quality=82)).decode(),
-            "ancho": pix.width, "alto": pix.height, "zonas": zonas,
-        })
+    for pix, _ in carga(archivos, giros, esquinas, pagina):
+        p = {"imagen": _previa(pix), "ancho": pix.width, "alto": pix.height, "zonas": [], "giro_extra": 0,
+             "agotado": False}
+        if detectar:
+            p["esquinas"] = encuadre.busca_contorno(_a_pillow(pix))
+        if ocr:
+            p.update(busca_zonas(pix, auto_giro))
+        salida.append(p)
     return salida
 
 

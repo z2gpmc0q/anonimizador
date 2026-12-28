@@ -408,6 +408,39 @@ st, girada, _ = genera_copia({**campos_dni, "con_marca": "false", "giros": "[90]
 comprueba(st == 200 and tamano_jpeg(girada) == (1010, 1600), f"la copia sale girada ({tamano_jpeg(girada) if st == 200 else st})")
 st, _, _ = genera_copia({**campos_dni, "giros": "[45]"})
 comprueba(st == 422, "giro no válido → 422")
+# Encuadre: contorno, recorte enderezado, foto de lado y esquinas mal puestas
+cuerpo, tipo = multipart_varios({"archivo": FIX / "dni_foto.jpg"}, {"ocr": "false", "detectar": "true"})
+st, foto = peticion("POST", "/api/marca/preparar", cuerpo, tipo)
+puntas = json.loads((FIX / "dni_foto.json").read_text())
+halladas = foto["paginas"][0].get("esquinas") if st == 200 else None
+error = max(abs(a - b) for p, q in zip(halladas, puntas) for a, b in zip(p, q)) if halladas else 1
+comprueba(error < 0.015, f"foto torcida sobre una mesa: contorno encontrado (error máx. {error:.1%})")
+esq = json.dumps([halladas])
+cuerpo, tipo = multipart_varios({"archivo": FIX / "dni_foto.jpg"}, {"ocr": "true", "esquinas": esq, "pagina": "0"})
+st, recta = peticion("POST", "/api/marca/preparar", cuerpo, tipo)
+r0 = recta["paginas"][0] if st == 200 else {}
+comprueba(st == 200 and abs(r0["ancho"] / r0["alto"] - 1.586) < 0.02
+          and {"soporte", "firma"} <= {z["tipo"] for z in r0["zonas"]} and not r0["agotado"],
+          "recortada y enderezada: propone soporte y firma")
+cuerpo, tipo = multipart_varios({"archivo": FIX / "dni_foto_lado.jpg"}, {"ocr": "false", "detectar": "true"})
+lado = peticion("POST", "/api/marca/preparar", cuerpo, tipo)[1]["paginas"][0]["esquinas"]
+cuerpo, tipo = multipart_varios({"archivo": FIX / "dni_foto_lado.jpg"},
+                                {"ocr": "true", "esquinas": json.dumps([lado]), "auto_giro": "true"})
+st, girado = peticion("POST", "/api/marca/preparar", cuerpo, tipo)
+g0 = girado["paginas"][0] if st == 200 else {}
+comprueba(st == 200 and g0["giro_extra"] == 270 and "soporte" in {z["tipo"] for z in g0["zonas"]},
+          f"foto de lado: se endereza sola ({g0.get('giro_extra')}°)")
+cuerpo, tipo = multipart_varios({"archivo": FIX / "dni_foto.jpg"},
+                                {**campos_dni, "con_marca": "false", "registrar": "false", "esquinas": esq,
+                                 "zonas": json.dumps([{**z, "pagina": 0} for z in r0.get("zonas", [])])})
+st, copia_recta = peticion("POST", "/api/marca", cuerpo, tipo, crudo=True)
+dim = tamano_jpeg(copia_recta) if st == 200 else None
+comprueba(dim == (r0.get("ancho"), r0.get("alto")), f"la copia sale recortada igual que la vista previa ({dim})")
+if SALIDA and st == 200:
+    (SALIDA / "dni_recortado.jpg").write_bytes(copia_recta)
+cuerpo, tipo = multipart_varios({"archivo": FIX / "dni_foto.jpg"}, {"esquinas": "[[[0,0],[1,1],[1,0],[0,1]]]"})
+st, _ = peticion("POST", "/api/marca/preparar", cuerpo, tipo)
+comprueba(st == 422, "esquinas cruzadas → 422")
 # Exportar, vaciar e importar el registro
 st, csv_export = peticion("GET", "/api/registro.csv", crudo=True)
 refs_antes = sorted(c["ref"] for c in peticion("GET", "/api/registro")[1]["copias"])

@@ -2,7 +2,7 @@
 
 Herramienta web que corre en el NAS (Docker) para quitar los datos personales de un documento **antes** de enviarlo a un LLM externo (ChatGPT, Claude, Gemini…) y, si lo necesitas, **volver a poner los datos reales** en la respuesta del LLM.
 
-**Versión actual: v1.8.0.** Los cambios de cada versión están en [CHANGELOG.md](CHANGELOG.md) y en *Releases*. La versión instalada aparece en la cabecera de la app.
+**Versión actual: v1.9.0.** Los cambios de cada versión están en [CHANGELOG.md](CHANGELOG.md) y en *Releases*. La versión instalada aparece en la cabecera de la app.
 
 Todo el procesamiento es local: el documento no sale del NAS y el contenedor no hace ninguna conexión a Internet mientras funciona (los modelos van dentro de la imagen; GitHub la prueba en una red sin Internet antes de publicarla).
 
@@ -46,13 +46,14 @@ Idiomas: **español** (modelo grande, máxima calidad), **catalán** e **inglés
 | Microsoft Presidio | Motor de detección | github.com/microsoft/presidio |
 | spaCy + modelos es/ca/en | Reconocer nombres, lugares, organizaciones | spacy.io |
 | OCRmyPDF + Tesseract | OCR de escaneados y fotos | ocrmypdf.readthedocs.io |
+| OpenCV | Contorno, recorte y enderezado de la foto del DNI | opencv.org |
 | PyMuPDF | Tachado real (borra el texto, no solo lo tapa) y limpieza de metadatos | pymupdf.readthedocs.io |
 | Lingua | Detección de idioma, local | github.com/pemistahl/lingua-py |
 | python-stdnum | Validación de CUPS y referencia catastral | github.com/arthurdejong/python-stdnum |
 | GLiNER | Segundo detector de datos personales | github.com/urchade/GLiNER |
 | FastAPI | Servidor web | fastapi.tiangolo.com |
 
-El código propio está en `app/` (unas 1.700 líneas con la interfaz, comentadas), por si quieres revisarlo o que alguien lo audite.
+El código propio está en `app/` (unas 4.500 líneas con la interfaz, comentadas), por si quieres revisarlo o que alguien lo audite.
 
 ---
 
@@ -83,7 +84,7 @@ En GitHub, en tu repositorio `anonimizador`:
 
 1. Abre **Docker** en UGOS → **Proyecto** → **Crear**, igual que con Immich o Paperless.
 2. Nombre: `anonimizador`.
-3. Pega el contenido de `docker-compose.yml` (ya apunta a la versión actual, `v1.8.0`) y cambia `ANON_PASSWORD` por una contraseña larga (12 caracteres o más, distinta a la del NAS). Guárdala en tu gestor de contraseñas.
+3. Pega el contenido de `docker-compose.yml` (ya apunta a la versión actual, `v1.9.0`) y cambia `ANON_PASSWORD` por una contraseña larga (12 caracteres o más, distinta a la del NAS). Guárdala en tu gestor de contraseñas.
 4. **Desplegar**. UGOS descarga la imagen y arranca el contenedor. Tras 1–2 minutos, mientras carga los modelos, su estado pasa a *healthy* (en ejecución).
 
 No hay que crear carpetas ni cambiar permisos: los datos van en un volumen de Docker que se crea solo, con los permisos correctos.
@@ -144,15 +145,20 @@ Consejos:
 
 Para las copias del DNI, NIE o pasaporte que entregas a una inmobiliaria, gestoría, etc. Antes de dar una copia, comprueba si de verdad hace falta: según la AEPD, para contratar un servicio o ejercer tus derechos normalmente basta con enseñar el documento, y los hoteles no pueden pedir copia. Los bancos y otras entidades obligadas por la ley de blanqueo sí pueden exigirla completa: ahí no tapes nada.
 
-1. **Documento.** Pestaña **Copia DNI** → sube la foto del **anverso** y, si es otra foto, la del **reverso** (o un PDF con las dos caras) → **Continuar**. En el móvil, **📷 Foto del anverso / del reverso** abre directamente la cámara.
+La pestaña tiene dos vistas: **Nueva copia** (los pasos) y **Registro** (las copias que ya has entregado).
+
+1. **Documento.** **Copia DNI** → **Nueva copia** → sube la foto del **anverso** y, si es otra foto, la del **reverso** (o un PDF con las dos caras) → **Continuar**. En el móvil, **📷 Foto del anverso / del reverso** abre directamente la cámara.
+   - **Encuadrar.** La app marca el contorno de cada cara. Si no coincide, arrastra los puntos amarillos hasta las esquinas (la lupa enseña lo que tapa el dedo) y pulsa **Recortar y enderezar**: quita el fondo y lo deja recto. Es lo que más ayuda a encontrar los datos. Si el documento ya llena la imagen, usa **Usar la foto sin recortar**.
 2. **Datos de la entrega.** Destinatario, finalidad y fecha (obligatorios); persona de contacto, medio de entrega (correo, WhatsApp, en mano, web o app…) y notas (opcionales). Destinatario, finalidad y contacto se autocompletan con lo que ya usaste. Aquí eliges también si se anota en el registro y cuándo recordarte pedir que la borren.
-3. **Qué hacer con la copia.** Si alguna cara sale de lado, pulsa **↻ Girar**. Marca una de las dos opciones o las dos:
+3. **Qué hacer con la copia.** Marca una de las dos opciones o las dos. Si alguna cara sale de lado, gírala con ↺ ↻: los recuadros giran con ella.
    - **Tapar datos.** La app propone recuadros según el modo:
      - **Mínimo**: número de soporte (también en la zona de códigos del reverso, donde se repite) y equipo de expedición. Es lo que recomienda la AEPD.
      - **Recomendado** (por defecto): además, firma y nombre de los padres.
-     - **Manual**: solo lo que añadas tú.
+     - **Manual**: nada automático; eliges tú.
 
-     Arrastra un recuadro para moverlo, usa el círculo amarillo para cambiar su tamaño y la × para quitarlo. **Añadir zona** tapa cualquier otra cosa (foto, domicilio…). Si la app no encuentra algo (foto torcida, reflejos), te lo dice: añádelo a mano. **Lo que veas en negro es lo que saldrá en negro.**
+     Toca un recuadro para moverlo, cambiar su tamaño (círculos amarillos) o quitarlo; **Deshacer** vuelve atrás. **Foto**, **Domicilio** y **Firma** los tapan de un toque; si la app no los encuentra, pone el recuadro en un sitio aproximado y te avisa para que lo coloques. **Tapar otra parte** abre la imagen a pantalla completa para dibujar un recuadro donde quieras; con dos dedos amplías. **Lo que veas en negro es lo que saldrá en negro.**
+
+     La búsqueda tarda unos segundos y tiene un tope de unos 20 por cara; se puede cancelar para tapar a mano. Mientras busca no deja generar la copia, para que no salga nada sin tapar.
    - **Añadir marca de agua** con el destinatario, la finalidad y la fecha:
      - **Fuerte**: para enviar a personas (correo, WhatsApp, en papel).
      - **Suave**: para webs que leen el DNI automáticamente. Si aun así la rechazan, sube la copia sin marca, pero **solo en su web o app oficial**.
@@ -160,11 +166,11 @@ Para las copias del DNI, NIE o pasaporte que entregas a una inmobiliaria, gestor
 
 Lo tapado y la marca se **aplanan a imagen**: no se pueden quitar editando el archivo. La copia sale sin EXIF ni metadatos y **el documento no se guarda en el NAS**.
 
-**Registro de copias entregadas** (abajo en la misma pestaña). Si dejas marcada «Anotar la entrega», se guarda (sin la imagen) a quién, para qué, cuándo, por qué medio, a qué persona y qué se tapó, con una **referencia** de 6 caracteres. Si la copia lleva marca de agua, la referencia va impresa en la franja roja: si aparece donde no debe, te dice de dónde salió.
+**Registro de copias entregadas** (vista **Registro**). Si dejas marcada «Anotar la entrega», se guarda (sin la imagen) a quién, para qué, cuándo, por qué medio, a qué persona y qué se tapó, con una **referencia** de 6 caracteres. Si la copia lleva marca de agua, la referencia va impresa en la franja roja: si aparece donde no debe, te dice de dónde salió.
 - **Recordatorio**: eliges cuándo pedir que la borren (1, 3, 6 o 12 meses). Cuando llega la fecha, la copia se resalta y la pestaña muestra un número.
 - **Pedir borrado** copia una solicitud de supresión (art. 17 RGPD) lista para pegar en un correo a esa empresa; añade tu nombre y envíala. La copia pasa a «Borrado solicitado»; cuando te lo confirmen, pulsa **Borrado confirmado**.
 - **Buscar** por destinatario, finalidad, contacto, notas o referencia, y **filtrar** por estado.
-- **Exportar (CSV)** descarga el registro; **Importar CSV** lo restaura (no duplica ni pisa lo que ya está).
+- **Exportar** descarga el registro en CSV (se abre con Excel); en el menú **⋯**, **Importar desde un CSV** lo restaura (no duplica ni pisa lo que ya está).
 - El registro vive en su propio volumen de Docker, `anonimizador_registro`: inclúyelo en la copia de seguridad (ver *Mantenimiento*).
 
 ## Limitaciones (léelas)
@@ -195,7 +201,7 @@ Lo único que hay en GitHub es el código y la imagen, públicos y sin datos tuy
 
 ## Mantenimiento
 
-- **Versiones**: el compose usa una versión fija (`…/anonimizador:v1.8.0`). El número sale del archivo `VERSION`; cuando cambia, GitHub crea la versión en **Releases** con sus cambios (también en `CHANGELOG.md`). Las reconstrucciones semanales actualizan la imagen de la misma versión con los parches de seguridad.
+- **Versiones**: el compose usa una versión fija (`…/anonimizador:v1.9.0`). El número sale del archivo `VERSION`; cuando cambia, GitHub crea la versión en **Releases** con sus cambios (también en `CHANGELOG.md`). Las reconstrucciones semanales actualizan la imagen de la misma versión con los parches de seguridad.
 - **Actualizar**: en la app Docker de UGOS, edita el proyecto `anonimizador`, cambia el número de versión en la línea `image:` y vuelve a desplegarlo. Al cambiar el número, UGOS descarga la imagen nueva sí o sí. Los datos y las listas se conservan.
 - **Dependencias fijas** (desde v1.1.1): `constraints.txt` fija la versión exacta de todos los paquetes de Python, y el `Dockerfile` la de torch, los modelos de spaCy y la revisión del modelo GLiNER. Dos compilaciones del mismo commit instalan lo mismo; la reconstrucción semanal solo cambia los parches de Debian de la imagen base (`python:3.12-slim-trixie`). Para actualizar dependencias:
   1. Cambiar los rangos en `requirements.txt` (o la versión en el `Dockerfile`) y regenerar `constraints.txt` con lo que instala la imagen nueva: `docker run --rm --entrypoint pip ghcr.io/z2gpmc0q/anonimizador:<commit> freeze --exclude torch --exclude es-core-news-lg --exclude ca-core-news-md --exclude en-core-web-md`.
@@ -230,6 +236,8 @@ Lo único que hay en GitHub es el código y la imagen, públicos y sin datos tuy
 | «Fallo de OCR» | PDF dañado o con restricciones. Prueba a imprimirlo a PDF de nuevo. |
 | «El PDF está protegido con contraseña» | Quita la contraseña antes de subirlo. |
 | PDF con firma digital | Se procesa con normalidad (desde v1.3.1); el PDF tachado ya no lleva la firma, porque anonimizarlo cambia su contenido. |
+| No encuentra el contorno del DNI | Fotografíalo sobre un fondo liso y de otro color, con las cuatro esquinas a la vista, o coloca las esquinas a mano. |
+| «No ha dado tiempo a leer…» | Suele pasar con fotos sin recortar sobre telas o maderas. Vuelve al encuadre y recórtala, o tapa a mano. |
 | Se queda sin memoria | Sube `mem_limit` en el proyecto (tienes 24 GB de RAM). |
 | Se escapan datos | Añádelos a «Ocultar siempre» o selecciónalos en la revisión. Para que GLiNER detecte más, baja `GLINER_UMBRAL` (por defecto `0.45`; prueba `0.35`). |
 | Marca cosas que no son datos personales | Añádelas a «No ocultar nunca». Si son muchas y las marca GLiNER, sube `GLINER_UMBRAL` (por ejemplo `0.55`). |
@@ -244,4 +252,4 @@ Lo único que hay en GitHub es el código y la imagen, públicos y sin datos tuy
 
 ## Licencias
 
-Uso personal. Componentes: Presidio (MIT), spaCy (MIT; algunos modelos de idioma son GPL), GLiNER y su modelo (Apache-2.0), PyTorch (BSD), PyMuPDF (AGPL), OCRmyPDF (MPL-2.0), Tesseract (Apache-2.0), Lingua (Apache-2.0), python-stdnum (LGPL) y FastAPI (MIT). Las licencias copyleft (GPL/AGPL) solo importan si redistribuyes el software, no para uso doméstico.
+Uso personal. Componentes: Presidio (MIT), spaCy (MIT; algunos modelos de idioma son GPL), GLiNER y su modelo (Apache-2.0), PyTorch (BSD), OpenCV (Apache-2.0), PyMuPDF (AGPL), OCRmyPDF (MPL-2.0), Tesseract (Apache-2.0), Lingua (Apache-2.0), python-stdnum (LGPL) y FastAPI (MIT). Las licencias copyleft (GPL/AGPL) solo importan si redistribuyes el software, no para uso doméstico.

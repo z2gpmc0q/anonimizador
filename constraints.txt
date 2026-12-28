@@ -45,6 +45,7 @@ murmurhash==1.0.16
 networkx==3.7
 numpy==2.4.6
 ocrmypdf==17.14.2
+opencv-python-headless==4.14.0.94
 opentelemetry-api==1.45.2
 packaging==26.4
 pdfminer-six==20260107

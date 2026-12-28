@@ -1,5 +1,21 @@
 # Versiones
 
+## v1.9.0 — 28/12/2026
+
+**Copia DNI**: recortar y enderezar la foto, zoom y arreglos en la búsqueda y el giro.
+
+- **Encuadrar.** Después de la foto, la app marca el contorno del documento; se ajusta arrastrando las esquinas (con lupa) y, al continuar, quita el fondo y lo deja recto. También se puede usar la foto sin recortar. Si la foto está de lado o del revés, la endereza sola.
+- **La búsqueda ya no se queda colgada.** Va cara a cara, muestra el tiempo, se puede cancelar y tiene un tope de unos 20 segundos por cara. Empieza mientras rellenas los datos de la entrega, y las fotos grandes se reducen antes de subirlas.
+- **Corregido: se podía generar la copia durante la búsqueda y salía sin tapar.** Ahora el botón espera. Tampoco deja generar con «Tapar datos» marcado si no hay nada tapado.
+- **Corregido: girar.** Gira al momento, a izquierda o derecha, con los recuadros. Ya no borra los que has puesto, ni recupera los que has quitado, ni duplica los que has movido.
+- **Corregido:** al cambiar de documento durante la búsqueda se mezclaban los dos.
+- **Zoom** con dos dedos o con los botones, y **lupa** al ajustar los bordes. **Deshacer** y **Quitar**.
+- «Añadir zona» pasa a ser **«Tapar otra parte»**: se dibuja el recuadro a pantalla completa. Atajos para tapar **Foto**, **Domicilio** y **Firma**.
+- **Mínimo, Recomendado y Manual** llevan su explicación siempre visible.
+- **Registro** en su propia vista, separada de «Nueva copia»: consultar, buscar, pedir el borrado y **Exportar**. Importar está en el menú «⋯».
+- La búsqueda reconoce los datos que van **debajo de su rótulo** (como el nombre de los padres) y los rótulos en catalán.
+- `POST /api/marca/preparar` admite `esquinas`, `detectar`, `auto_giro` y `pagina`; `POST /api/marca`, `esquinas`. Nueva dependencia: OpenCV (sin conexión, dentro de la imagen).
+
 ## v1.8.0 — 21/12/2026
 
 Mejoras de uso en **Copia DNI** y registro a salvo en las copias de seguridad.
