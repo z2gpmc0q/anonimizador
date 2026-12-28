@@ -10,3 +10,4 @@ gliner>=0.2.13,<1
 protobuf>=4
 sentencepiece>=0.2
 python-stdnum>=1.20
+opencv-python-headless>=4.10,<5   # recortar y enderezar la foto; la 5 ya no trae el detector de caras

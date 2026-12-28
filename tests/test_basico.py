@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app import jpeg, marca, registro, reglas, seudo  # noqa: E402
+from app import encuadre, jpeg, marca, registro, reglas, seudo  # noqa: E402
 
 
 def _busca(entidad, texto):
@@ -347,6 +347,48 @@ def test_marca_lee_tsv_y_zonas():
             pass
     ref = marca.nueva_ref()
     assert len(ref) == 6 and all(c in marca.ALFABETO_REF for c in ref)
+
+
+def test_marca_valor_debajo_y_catalan():
+    # Los nombres van debajo del rótulo, que es bilingüe
+    p = [_pal("DOMICILIO", 40, 40, 100, 18, (1, 1, 1)), _pal("/", 145, 40, 6, 18, (1, 1, 1)),
+         _pal("DOMICILI", 155, 40, 90, 18, (1, 1, 1)), _pal("CARRER", 40, 64, 90, 24, (1, 1, 2)),
+         _pal("INVENTAT", 140, 64, 110, 24, (1, 1, 2)), _pal("12", 260, 64, 24, 24, (1, 1, 2)),
+         _pal("CIUTAT", 40, 96, 90, 24, (1, 1, 3)), _pal("LUGAR", 40, 140, 60, 18, (1, 1, 4)),
+         _pal("EQUIPO", 620, 40, 70, 18, (2, 1, 1)), _pal("/", 695, 40, 6, 18, (2, 1, 1)),
+         _pal("EQUIP", 705, 40, 60, 18, (2, 1, 1)), _pal("08001X1", 620, 64, 120, 24, (2, 1, 2)),
+         _pal("HIJO/A", 40, 250, 70, 18, (3, 1, 1)), _pal("DE", 115, 250, 25, 18, (3, 1, 1)),
+         _pal("/", 145, 250, 6, 18, (3, 1, 1)), _pal("FILL/A", 155, 250, 60, 18, (3, 1, 1)),
+         _pal("DE", 220, 250, 25, 18, (3, 1, 1)), _pal("JOAN", 40, 274, 70, 24, (3, 1, 2)),
+         _pal("/", 116, 274, 8, 24, (3, 1, 2)), _pal("MARIA", 130, 274, 90, 24, (3, 1, 2))]
+    z = {}
+    for x in marca.propone_zonas(p, 900, 570):
+        z.setdefault(x["tipo"], []).append(x)
+    assert set(z) == {"domicilio", "equipo", "padres"}, z
+    pa, eq, do = z["padres"][0], z["equipo"][0], z["domicilio"][0]
+    assert len(z["padres"]) == 1 and pa["y"] * 570 > 262 and pa["x"] * 900 <= 40 and (pa["x"] + pa["w"]) * 900 >= 220
+    assert eq["y"] * 570 > 55 and eq["x"] * 900 <= 620 and (eq["x"] + eq["w"]) * 900 >= 740
+    assert do["y"] * 570 <= 64 and 120 <= (do["y"] + do["h"]) * 570 < 140 and (do["x"] + do["w"]) * 900 < 620
+    assert marca.lectura(p) >= 4 and marca.lectura([_pal("xkcd", 0, 0, 9, 9, (1, 1, 1))]) == 0
+
+
+def test_encuadre_esquinas():
+    ok = "[[[0.1,0.1],[0.9,0.12],[0.88,0.9],[0.12,0.88]], null]"
+    q = marca.valida_esquinas(ok)
+    assert q[0][1] == (0.9, 0.12) and q[1] is None and marca.valida_esquinas("") == []
+    for malo in ("{}", "[[[0,0],[1,0],[1,1]]]", "[[[0,0],[1,1],[1,0],[0,1]]]", '[[["nan",0],[1,0],[1,1],[0,1]]]',
+                 "[[[0,0],[2,0],[1,1],[0,1]]]", "[[[0.5,0.5],[0.55,0.5],[0.55,0.55],[0.5,0.55]]]",
+                 "[" + ",".join(["null"] * 11) + "]"):
+        try:
+            marca.valida_esquinas(malo)
+            raise AssertionError(f"aceptado: {malo}")
+        except marca.ErrorMarca:
+            pass
+    # Una tarjeta algo deformada por la perspectiva sale con la proporción exacta; otra forma, con la suya
+    w, h = encuadre.tamano_salida([(0, 0), (1500, 10), (1490, 960), (5, 950)], 2400)
+    assert abs(w / h - encuadre.PROPORCION_TARJETA) < 0.01 and w >= 1490
+    w, h = encuadre.tamano_salida([(0, 0), (6000, 0), (6000, 6000), (0, 6000)], 2400)
+    assert (w, h) == (2400, 2400)
 
 
 def test_registro_copias():

@@ -1,4 +1,5 @@
 """Genera los documentos ficticios de prueba (tests/fixtures). Datos inventados."""
+import math
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
@@ -97,6 +98,29 @@ def foto_movil():
              comment=b"Comentario_Secreto_EXIF")
 
 
+def foto_documento():
+    """El anverso ficticio, fotografiado torcido sobre una mesa, y la misma foto puesta de lado."""
+    import json
+
+    a = Image.open(DIR / "dni_anverso.png").convert("RGB")
+    m = Image.new("L", a.size, 0)
+    ImageDraw.Draw(m).rounded_rectangle((0, 0, a.width - 1, a.height - 1), 60, fill=255)
+    mesa = Image.new("RGB", (2600, 2000), (96, 74, 58))
+    d = ImageDraw.Draw(mesa)
+    for y in range(0, 2000, 9):
+        d.line([(0, y), (2600, y + 40)], fill=(96 + y % 23, 74 + y % 17, 58 + y % 13), width=5)
+    g = 11
+    a, m = a.rotate(g, expand=True, resample=Image.BICUBIC), m.rotate(g, expand=True, resample=Image.BICUBIC)
+    x, y = (2600 - a.width) // 2, (2000 - a.height) // 2
+    mesa.paste(a, (x, y), m)
+    mesa.save(DIR / "dni_foto.jpg", quality=90)
+    mesa.rotate(-90, expand=True).save(DIR / "dni_foto_lado.jpg", quality=90)
+    c, s = math.cos(math.radians(g)), math.sin(math.radians(g))
+    puntas = [((1300 + px * c + py * s) / 2600, (1000 - px * s + py * c) / 2000)
+              for px, py in ((-800, -505), (800, -505), (800, 505), (-800, 505))]
+    (DIR / "dni_foto.json").write_text(json.dumps(puntas))
+
+
 def documento_identidad():
     """Tarjeta de identidad FICTICIA y genérica (anverso y reverso) para probar qué se tapa.
     No imita el diseño de ningún documento oficial: solo lleva las etiquetas y los datos."""
@@ -139,4 +163,5 @@ if __name__ == "__main__":
     escaneado()
     foto_movil()
     documento_identidad()
+    foto_documento()
     print("fixtures generados en", DIR)
