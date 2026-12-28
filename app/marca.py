@@ -62,6 +62,9 @@ TIPOS_ZONA = {
     "padres": "Nombre de los padres",
     "foto": "Foto",
     "domicilio": "Domicilio",
+    "oficina": "Oficina expedidora",
+    "personal": "Número personal",
+    "numero": "Número de pasaporte",
     "manual": "Zona añadida",
 }
 MODOS = {
@@ -69,6 +72,14 @@ MODOS = {
     "recomendado": {"soporte", "equipo", "firma", "padres"},
     "manual": set(),
 }
+# Pasaporte: la AEPD no tiene un criterio propio. Se aplica la misma idea que en el DNI a los datos que
+# lleva la página (RD 896/2003, art. 10): sin padres ni domicilio, y con oficina expedidora y nº personal (el DNI)
+MODOS_PASAPORTE = {
+    "minimo": {"oficina"},
+    "recomendado": {"oficina", "firma", "personal"},
+    "manual": set(),
+}
+DOCUMENTOS = {"dni": MODOS, "pasaporte": MODOS_PASAPORTE}
 ALFABETO_REF = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"   # sin 0/O ni 1/I: se dicta sin dudas
 
 
@@ -209,7 +220,7 @@ def _trozo(p: dict, desde: int, hasta: int, largo: int) -> dict:
 
 
 ETIQUETAS = ("LUGAR", "LLOC", "HIJO", "HIJA", "FILL", "EQUIP", "SOPORT", "NOMBRE", "APELLID", "NACIMIENTO", "NAIXEMENT", "SEXO",
-             "NACIONALIDAD", "VALIDEZ", "EMISION", "FIRMA", "DNI", "FECHA", "PROVINCIA", "IDESP")
+             "NACIONALIDAD", "AUTORID", "AUTHORI", "CADUCIDAD", "EXPEDICION", "PERSONAL", "PASAPORT", "VALIDEZ", "EMISION", "FIRMA", "DNI", "FECHA", "PROVINCIA", "IDESP")
 
 
 def _es_etiqueta(texto: str) -> bool:
@@ -271,8 +282,104 @@ def _valor(palabras: list[dict], etiqueta: dict, vale=None) -> list[dict]:
 
 def lectura(palabras: list[dict]) -> int:
     """Cuántas etiquetas propias de un documento de identidad se leen (0 = cara mal orientada o ilegible)."""
-    vistas = {e for p in palabras for e in (*ETIQUETAS, "DOMICILI", "ESPANA", "IDENTIDAD") if e in _norm(p["texto"])}
-    return len(vistas) + 2 * any(RE_MRZ.match(_norm(p["texto"])) for p in palabras)
+    vistas = {e for p in palabras for e in (*ETIQUETAS, "DOMICILI", "ESPANA", "IDENTIDAD", "PASSPORT") if e in _norm(p["texto"])}
+    return len(vistas) + 2 * any(RE_MRZ.match(_norm(p["texto"])) or RE_MRZ_PAS.match(_norm(p["texto"])) for p in palabras)
+
+
+# ----- Pasaporte (página de datos, dos líneas de códigos de 44 caracteres: OACI 9303, formato TD3) -----
+
+RE_MRZ_PAS = re.compile(r"^P[<A-Z][A-Z]{3}.*<")
+RE_NUM_PAS = re.compile(r"^[A-Z]{2,3}\d{6}$")
+LETRAS_DNI = "TRWAGMYFPDXBNJZSQVHLCKE"
+
+
+def tipo_documento(palabras: list[dict]) -> str:
+    """'pasaporte', 'dni' o '' según lo que se lee."""
+    ts = [_norm(p["texto"]) for p in palabras]
+    if any(RE_MRZ_PAS.match(t) or t.startswith(("PASAPORT", "PASSPORT")) for t in ts):
+        return "pasaporte"
+    return "dni" if any(RE_MRZ.match(t) or t in {"DNI", "IDENTIDAD", "IDENTITAT"} for t in ts) else ""
+
+
+def _filas(palabras: list[dict]) -> list[list[dict]]:
+    """Palabras agrupadas por altura (el OCR disperso parte una misma línea en varios bloques)."""
+    filas: list[list[dict]] = []
+    for p in sorted(palabras, key=lambda p: p["y"] + p["h"] / 2):
+        c = p["y"] + p["h"] / 2
+        if filas and abs(c - sum(q["y"] + q["h"] / 2 for q in filas[-1]) / len(filas[-1])) < 0.5 * p["h"]:
+            filas[-1].append(p)
+        else:
+            filas.append([p])
+    return [sorted(f, key=lambda p: p["x"]) for f in filas]
+
+
+def _codigos_pasaporte(palabras: list[dict], ancho: int, alto: int):
+    """Segunda línea de códigos: (x0, x1, y0, y1) del texto completo, o None si no se lee bien."""
+    lineas = []
+    for f in _filas([p for p in palabras if p["y"] > 0.55 * alto and len(_norm(p["texto"])) >= 4]):
+        x0, y0, x1, y1 = _caja(f)
+        t = "".join(_norm(p["texto"]) for p in f)
+        if x1 - x0 > 0.6 * ancho and len(t) >= 24:
+            lineas.append((y0, y1, x0, x1, t))
+    # La primera empieza por «P»; la segunda está justo debajo y es sobre todo cifras
+    for n, (y0, y1, x0, x1, t) in enumerate(lineas):
+        if sum(c.isdigit() for c in t[:30]) < 12 or t.startswith("P<"):
+            continue
+        # Las dos líneas empiezan y acaban a la vez: si a una le falta un extremo, lo da la otra
+        if n and y0 - lineas[n - 1][1] < 3 * (y1 - y0):
+            x0, x1 = min(x0, lineas[n - 1][2]), max(x1, lineas[n - 1][3])
+        if (x1 - x0) / 44 > 0.3 * (y1 - y0) and x1 - x0 > 0.78 * ancho:
+            return x0, x1, y0, y1
+    return None
+
+
+def _es_dni(t: str) -> bool:
+    return bool(re.fullmatch(r"\d{8}[A-Z]", t)) and LETRAS_DNI[int(t[:8]) % 23] == t[8]
+
+
+def propone_pasaporte(palabras: list[dict], ancho: int, alto: int) -> tuple[list[dict], list[str]]:
+    """Zonas de la página de datos de un pasaporte y avisos de lo que conviene mirar a mano."""
+    zonas: list[tuple[str, tuple]] = []
+    mrz = _codigos_pasaporte(palabras, ancho, alto)
+    techo = mrz[2] - 1.5 * (mrz[3] - mrz[2]) if mrz else 0.82 * alto    # por encima, los datos impresos
+    arriba = [p for p in palabras if p["y"] + p["h"] / 2 < techo]
+    for fila in _filas(arriba):
+        for i, p in enumerate(fila):
+            t = _norm(p["texto"])
+            sig = fila[i + 1] if i + 1 < len(fila) else None
+            if any(_es_dni(t[k:k + 9]) for k in range(max(0, len(t) - 8))):
+                zonas.append(("personal", _caja([p])))
+            elif sig and _es_dni(t + _norm(sig["texto"])[:1]) and sig["x"] - p["x"] - p["w"] < 2 * p["h"]:
+                zonas.append(("personal", _caja([p, sig])))
+            elif RE_NUM_PAS.match(t):
+                zonas.append(("numero", _caja([p])))
+    for p in arriba:
+        t = _norm(p["texto"])
+        if t.startswith("PERSONAL") and not any(z[0] == "personal" for z in zonas):
+            valor = _valor(arriba, p, lambda t: sum(c.isdigit() for c in t) >= 6)
+            if valor and any(c.isdigit() for q in valor for c in q["texto"]):
+                zonas.append(("personal", _caja(valor[:2])))
+        elif t.startswith(("AUTORID", "AUTHORI", "OFICINA")):
+            valor = _valor(arriba, p, lambda t: RE_EQUIPO.fullmatch(t))
+            if valor:
+                zonas.append(("oficina", _caja(valor[:3])))
+        elif t in {"FIRMA", "SIGNATURA", "SIGNATURE"}:
+            x0, y0, x1, y1 = _caja([p])
+            hl = y1 - y0
+            zonas.append(("firma", (x0, y0, min(ancho, x0 + max(8 * (x1 - x0), 12 * hl)), min(techo, y1 + 5.5 * hl))))
+    avisos = []
+    if mrz:
+        x0, x1, y0, y1 = mrz
+        paso = (x1 - x0) / 44
+        # Por posición y no por el texto: el OCR se come a menudo los «<» y desplaza el resto
+        zonas.append(("numero", (x0, y0, x0 + 10 * paso, y1)))
+        zonas.append(("personal", (x0 + 27.8 * paso, y0, x0 + 43 * paso, y1)))
+    else:
+        avisos.append("No he podido leer las líneas de códigos de abajo, donde se repite el número personal: "
+                      "tápalo ahí a mano si lo ves.")
+    if not any(t == "personal" and z[1] < techo for t, z in zonas):
+        avisos.append("No he encontrado el número personal en los datos impresos: compruébalo.")
+    return _une(zonas, ancho, alto), avisos
 
 
 def propone_zonas(palabras: list[dict], ancho: int, alto: int) -> list[dict]:
@@ -326,7 +433,11 @@ def propone_zonas(palabras: list[dict], ancho: int, alto: int) -> list[dict]:
             if any(_norm(q["texto"]).startswith("EQUIP") and abs(q["y"] - p["y"]) < 3 * p["h"] for q in palabras):
                 zonas.append(("equipo", _caja([_trozo(p, m.start(), m.end(), len(t))])))
 
-    # Margen alrededor; las cajas del mismo tipo que se solapan se unen en una
+    return _une(zonas, ancho, alto)
+
+
+def _une(zonas: list[tuple[str, tuple]], ancho: int, alto: int) -> list[dict]:
+    """Margen alrededor; las cajas del mismo tipo que se solapan se unen en una. En fracciones de la página."""
     cajas: list[list] = []
     for tipo, (x0, y0, x1, y1) in zonas:
         m = max(3.0, 0.18 * (y1 - y0))
@@ -364,6 +475,12 @@ def valida_giros(texto_json: str) -> list[int]:
     if not isinstance(giros, list) or len(giros) > MAX_PAGINAS or any(g not in (0, 90, 180, 270) for g in giros):
         raise ErrorMarca("Giros no válidos.")
     return [int(g) for g in giros]
+
+
+def valida_documento(documento: str) -> str:
+    if documento not in DOCUMENTOS:
+        raise ErrorMarca("Tipo de documento no válido.")
+    return documento
 
 
 def valida_esquinas(texto_json: str) -> list:
@@ -419,7 +536,7 @@ def _imagenes(archivos: list[tuple[bytes, str]], pagina: int | None = None, para
 
 
 def carga(archivos: list[tuple[bytes, str]], giros: list[int] | None = None, esquinas: list | None = None,
-          pagina: int | None = None):
+          pagina: int | None = None, documento: str = "dni"):
     """[(datos, extensión)] → [(pixmap RGB, ancho de página en puntos)], lado mayor ≤ MAX_LADO_PX.
 
     Admite una o varias imágenes (anverso, reverso) o un único PDF. A cada página i se le aplica
@@ -435,7 +552,7 @@ def carga(archivos: list[tuple[bytes, str]], giros: list[int] | None = None, esq
     for i, (im, ancho_pt) in enumerate(_imagenes(archivos, pagina, lambda i: bool(recorte(i)))):
         g = giros[i] if i < len(giros) else 0
         if recorte(i):
-            im, ancho_pt = encuadre.endereza(im, recorte(i), MAX_LADO_PX), None
+            im, ancho_pt = encuadre.endereza(im, recorte(i), MAX_LADO_PX, documento), None
         ancho, alto = im.size
         if g:
             im = im.rotate(-g, expand=True)
@@ -476,8 +593,8 @@ def _gira(pix, g: int):
     return fitz.Pixmap(fitz.csRGB, im.width, im.height, im.tobytes(), False)
 
 
-def busca_zonas(pix, auto_giro: bool = False, max_s: float = OCR_MAX_S) -> dict:
-    """Zonas propuestas para una cara: {zonas, giro_extra, agotado}.
+def busca_zonas(pix, auto_giro: bool = False, documento: str = "dni", max_s: float = OCR_MAX_S) -> dict:
+    """Zonas propuestas para una cara: {zonas, giro_extra, agotado, leido, avisos}.
 
     Si no se reconoce ninguna etiqueta y `auto_giro`, prueba las otras orientaciones: `giro_extra` es
     lo que hay que girar además (las zonas ya vienen en esa orientación). Nunca pasa de `max_s`.
@@ -502,11 +619,17 @@ def busca_zonas(pix, auto_giro: bool = False, max_s: float = OCR_MAX_S) -> dict:
     g, palabras, cara, n = mejor
     if n < 1:
         g, cara = 0, pix      # no se ha leído nada en ninguna orientación: se deja como estaba
-    zonas = propone_zonas(palabras, cara.width, cara.height) if palabras else []
+    zonas, avisos = [], []
+    if documento == "pasaporte" and n >= 1:
+        zonas, avisos = propone_pasaporte(palabras, cara.width, cara.height)
+        if cara.height > cara.width:
+            avisos.insert(0, "DOS_PAGINAS")      # el pasaporte abierto entero: sobra la página de arriba
+    elif documento == "dni" and palabras:
+        zonas = propone_zonas(palabras, cara.width, cara.height)
     foto = encuadre.busca_foto(_a_pillow(cara))
     if foto:
         zonas.append(dict(zip(("tipo", "x", "y", "w", "h"), ("foto", *foto))))
-    return {"zonas": zonas, "giro_extra": g, "agotado": agotado}
+    return {"zonas": zonas, "giro_extra": g, "agotado": agotado, "leido": tipo_documento(palabras), "avisos": avisos}
 
 
 def _previa(pix) -> str:
@@ -519,17 +642,17 @@ def _previa(pix) -> str:
 
 def prepara(archivos: list[tuple[bytes, str]], giros: list[int] | None = None, ocr: bool = True,
             esquinas: list | None = None, pagina: int | None = None, detectar: bool = False,
-            auto_giro: bool = False) -> list[dict]:
+            auto_giro: bool = False, documento: str = "dni") -> list[dict]:
     """Vista previa de cada página y, según se pida, su contorno (`detectar`, en la imagen sin recortar
     ni girar) y las zonas propuestas para tapar (`ocr`). Todo se ajusta después en la web."""
     salida = []
-    for pix, _ in carga(archivos, giros, esquinas, pagina):
+    for pix, _ in carga(archivos, giros, esquinas, pagina, documento):
         p = {"imagen": _previa(pix), "ancho": pix.width, "alto": pix.height, "zonas": [], "giro_extra": 0,
-             "agotado": False}
+             "agotado": False, "leido": "", "avisos": []}
         if detectar:
-            p["esquinas"] = encuadre.busca_contorno(_a_pillow(pix))
+            p["esquinas"] = encuadre.busca_contorno(_a_pillow(pix), documento)
         if ocr:
-            p.update(busca_zonas(pix, auto_giro))
+            p.update(busca_zonas(pix, auto_giro, documento))
         salida.append(p)
     return salida
 

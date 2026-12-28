@@ -8,6 +8,7 @@ import json
 import math
 
 PROPORCION_TARJETA = 85.6 / 53.98      # DNI, NIE (TIE) y cualquier tarjeta ID-1
+PROPORCION = {"dni": PROPORCION_TARJETA, "pasaporte": 125 / 88}   # página de datos (ID-3)
 AREA_MINIMA = 0.02                     # un recorte menor que esto es un error
 
 
@@ -51,22 +52,22 @@ def valida_esquinas(texto_json: str, max_paginas: int) -> list:
     return salida
 
 
-def tamano_salida(q_px: list, lado_max: int) -> tuple[int, int]:
+def tamano_salida(q_px: list, lado_max: int, documento: str = "dni") -> tuple[int, int]:
     """Tamaño (ancho, alto) del documento enderezado a partir de sus esquinas en píxeles."""
     d = [math.dist(q_px[i], q_px[(i + 1) % 4]) for i in range(4)]
     ancho, alto = max(d[0], d[2]), max(d[1], d[3])
-    # Si se parece a una tarjeta, se usa su proporción exacta (la perspectiva la deforma)
-    prop = max(ancho, alto) / max(1.0, min(ancho, alto))
-    if 1.45 <= prop <= 1.72:
+    # Si se parece al documento elegido, se usa su proporción exacta (la perspectiva la deforma)
+    prop, exacta = max(ancho, alto) / max(1.0, min(ancho, alto)), PROPORCION[documento]
+    if 0.91 * exacta <= prop <= 1.09 * exacta:
         if ancho >= alto:
-            alto = ancho / PROPORCION_TARJETA
+            alto = ancho / exacta
         else:
-            ancho = alto / PROPORCION_TARJETA
+            ancho = alto / exacta
     k = min(1.0, lado_max / max(ancho, alto))
     return max(16, round(ancho * k)), max(16, round(alto * k))
 
 
-def endereza(im, q: list, lado_max: int):
+def endereza(im, q: list, lado_max: int, documento: str = "dni"):
     """Imagen de Pillow (RGB) → recorte enderezado (RGB)."""
     import cv2
     import numpy as np
@@ -74,7 +75,7 @@ def endereza(im, q: list, lado_max: int):
 
     a = np.asarray(im)
     px = [(x * (im.width - 1), y * (im.height - 1)) for x, y in q]
-    w, h = tamano_salida(px, lado_max)
+    w, h = tamano_salida(px, lado_max, documento)
     m = cv2.getPerspectiveTransform(np.float32(px), np.float32([[0, 0], [w - 1, 0], [w - 1, h - 1], [0, h - 1]]))
     reduce = max(math.dist(px[0], px[1]), math.dist(px[1], px[2])) > 1.5 * max(w, h)
     return Image.fromarray(cv2.warpPerspective(a, m, (w, h), flags=cv2.INTER_AREA if reduce else cv2.INTER_CUBIC,
@@ -125,7 +126,7 @@ def _lados(contorno, vertices):
     return nuevas if np.abs(nuevas - vertices).max() < limite else vertices
 
 
-def busca_contorno(im) -> list | None:
+def busca_contorno(im, documento: str = "dni") -> list | None:
     """Esquinas del documento en una imagen de Pillow (RGB), o None si no se ve claro."""
     import cv2
     import numpy as np
@@ -186,7 +187,7 @@ def busca_contorno(im) -> list | None:
                 apoyo.append(float((grad[p[:, 1], p[:, 0]] > fuerte).mean()))
             if min(apoyo) < 0.35:
                 continue
-            forma = math.exp(-abs(math.log(prop / PROPORCION_TARJETA)) * 4)
+            forma = math.exp(-abs(math.log(prop / PROPORCION[documento])) * 4)
             # Entre candidatos parecidos gana el mayor: así no se queda con un recuadro interior
             nota = (sum(apoyo) / 4) ** 2 * forma * math.sqrt(area) * (0.6 if marco else 1.0)
             if nota > mejor_nota:

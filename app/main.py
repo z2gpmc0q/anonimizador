@@ -367,16 +367,18 @@ def _lee_subidas(*subidas: UploadFile | None) -> list[tuple[bytes, str, str]]:
 @app.post("/api/marca/preparar", dependencies=[Depends(autentica)])
 def marca_preparar(archivo: UploadFile = File(...), reverso: UploadFile | None = File(None),
                    giros: str = Form(""), esquinas: str = Form(""), ocr: bool = Form(True),
-                   detectar: bool = Form(False), auto_giro: bool = Form(False), pagina: int | None = Form(None)):
+                   detectar: bool = Form(False), auto_giro: bool = Form(False), pagina: int | None = Form(None),
+                   documento: str = Form("dni")):
     """Vista previa y, si se pide, contorno del documento (`detectar`) y zonas propuestas para tapar (`ocr`).
     Con `pagina`, solo esa página del PDF. No se guarda nada."""
     subidas = _lee_subidas(archivo, reverso)
     try:
         paginas = marca.prepara([(d, e) for d, e, _ in subidas], marca.valida_giros(giros), ocr,
-                                marca.valida_esquinas(esquinas), pagina, detectar, auto_giro)
+                                marca.valida_esquinas(esquinas), pagina, detectar, auto_giro,
+                                marca.valida_documento(documento))
     except marca.ErrorMarca as e:
         raise HTTPException(422, str(e))
-    return {"paginas": paginas, "tipos": marca.TIPOS_ZONA, "modos": {k: sorted(v) for k, v in marca.MODOS.items()}}
+    return {"paginas": paginas, "tipos": marca.TIPOS_ZONA, "modos": {k: sorted(v) for k, v in marca.DOCUMENTOS[documento].items()}}
 
 
 @app.post("/api/marca", dependencies=[Depends(autentica)])
@@ -385,7 +387,7 @@ def marca_de_agua(archivo: UploadFile = File(...), reverso: UploadFile | None = 
                   contacto: str = Form(""), medio: str = Form(""), notas: str = Form(""),
                   tapar: bool = Form(True), con_marca: bool = Form(True),
                   intensidad: str = Form("fuerte"), formato: str = Form("auto"), zonas: str = Form(""),
-                  giros: str = Form(""), esquinas: str = Form(""), registrar: bool = Form(True), plazo: str = Form("3m")):
+                  giros: str = Form(""), esquinas: str = Form(""), documento: str = Form("dni"), registrar: bool = Form(True), plazo: str = Form("3m")):
     """Copia del DNI con datos tapados (`tapar`) y/o marca de agua (`con_marca`), aplanada a imagen.
     El documento no se guarda; si `registrar`, se anota la entrega (sin la imagen) en el registro."""
     if not (tapar or con_marca):
@@ -401,7 +403,8 @@ def marca_de_agua(archivo: UploadFile = File(...), reverso: UploadFile | None = 
                 raise marca.ErrorMarca("Medio de entrega no válido.")
             contacto = marca.campo_opcional(contacto, "Persona de contacto", 80)
             notas = " ".join((notas or "").split())[:500]
-        paginas = marca.carga(archivos, marca.valida_giros(giros), marca.valida_esquinas(esquinas))
+        paginas = marca.carga(archivos, marca.valida_giros(giros), marca.valida_esquinas(esquinas),
+                              documento=marca.valida_documento(documento))
         lista_zonas = marca.valida_zonas(zonas, len(paginas)) if tapar else []
         if tapar and not lista_zonas and not con_marca:
             raise marca.ErrorMarca("No hay ninguna zona que tapar: añade alguna o activa la marca de agua.")
