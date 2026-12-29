@@ -31,7 +31,9 @@ ARG GLINER_REVISION=1fcf13e85f4eef5394e1fcd406cf2ca9ea82351d
 ENV GLINER_REVISION=${GLINER_REVISION}
 # Los modelos (spaCy es/ca/en y GLiNER) se descargan AHORA, al construir; en ejecución no se conecta a nada
 # PyTorch solo CPU (mucho más ligero que la versión con CUDA) para GLiNER
-RUN pip install --index-url https://download.pytorch.org/whl/cpu -c constraints.txt "torch==${TORCH_VERSION}" \
+# (el índice de PyTorch no tiene las últimas versiones de setuptools y filelock: esas dos, antes, de PyPI)
+RUN pip install -c constraints.txt setuptools filelock \
+ && pip install --index-url https://download.pytorch.org/whl/cpu -c constraints.txt "torch==${TORCH_VERSION}" \
  && pip install -r requirements.txt -c constraints.txt \
  && for m in ${SPACY_MODELOS}; do python -m spacy download "$m" --direct || exit 1; done \
  && python -c "import os; from gliner import GLiNER; GLiNER.from_pretrained('urchade/gliner_multi_pii-v1', revision=os.environ['GLINER_REVISION'])" \
