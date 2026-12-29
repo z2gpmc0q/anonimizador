@@ -4,7 +4,7 @@ No guarda la imagen: solo los datos de la entrega y su referencia (la que va imp
 franja de la copia), para saber de dónde salió una copia si aparece donde no debe y para
 recordar pedir que la borren cuando ya no la necesiten (art. 17 RGPD).
 
-Se guarda en el volumen de datos (/data/registro/copias.json), escrito de forma atómica.
+Se guarda en su propio volumen (/registro/copias.json), escrito de forma atómica.
 """
 import csv
 import io

@@ -1,0 +1,3 @@
+# Avisos de seguridad de librerías que se han revisado y no afectan a esta app.
+# Formato: identificador  # por qué. Revisar al actualizar la librería.
+CVE-2026-137940   # pillow: solo afecta a ImageMath, que aquí no se usa. Aún no hay versión corregida (29/12/2026)

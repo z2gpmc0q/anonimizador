@@ -1,7 +1,6 @@
 """Anonimizador local de documentos - API + interfaz web."""
 import hashlib
 import hmac
-import json
 import os
 import re
 import secrets
@@ -12,12 +11,13 @@ import uuid
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from . import marca, pipeline, registro, reglas, seudo
+from . import almacen, marca, pipeline, registro, reglas, seudo, tareas
 from .detector import Detector
+from .freno import Bloqueado, Freno
 
 USUARIO = os.environ.get("ANON_USER", "")
 CLAVE = os.environ.get("ANON_PASSWORD", "")
@@ -30,20 +30,8 @@ SESION_CORTA_H = 12                                         # sin «Recordarme»
 if not USUARIO or len(CLAVE) < 12:
     raise SystemExit("Define ANON_USER y ANON_PASSWORD (mínimo 12 caracteres) en el archivo .env")
 
-DIR_TRABAJOS = DIR_DATOS / "trabajos"
-DIR_TRABAJOS.mkdir(parents=True, exist_ok=True)
-# Conversaciones: agrupan documentos que comparten marcadores
-DIR_CONV = DIR_DATOS / "conversaciones"
-DIR_CONV.mkdir(parents=True, exist_ok=True)
-_lock_conv = threading.Lock()
-# Listas editables desde la web; se guardan en el volumen de datos
-DIR_LISTAS = DIR_DATOS / "listas"
-DIR_LISTAS.mkdir(parents=True, exist_ok=True)
-LISTAS = ("terminos", "permitidos")
-for _n in LISTAS:
-    if not (DIR_LISTAS / f"{_n}.txt").exists():
-        shutil.copyfile(Path(__file__).parent / "listas_defecto" / f"{_n}.txt", DIR_LISTAS / f"{_n}.txt")
-RE_ID = re.compile(r"^[0-9a-f]{32}$")
+# Documentos analizados y su tabla de marcadores: temporales, caducan a los RETENTION_DAYS días
+ALMACEN = almacen.Almacen(DIR_DATOS, RETENCION_DIAS)
 RE_REF = re.compile(r"^[A-Z2-9]{6}$")
 # Copias del DNI entregadas (sin imágenes). Va en su propio volumen (/registro) para poder incluirlo
 # en las copias de seguridad sin incluir los trabajos temporales; si no está montado, en /data/registro.
@@ -52,6 +40,16 @@ DIR_REGISTRO, _aviso_registro = registro.elige_carpeta(Path(os.environ.get("REGI
 if _aviso_registro:
     print(_aviso_registro, flush=True)
 REGISTRO = registro.Registro(DIR_REGISTRO)
+# Listas editables desde la web. Van junto al registro, en el volumen que entra en la copia de seguridad;
+# si ese volumen no está montado, donde siempre (/data/listas).
+LISTAS = ("terminos", "permitidos")
+_LISTAS_ANTIGUAS = DIR_DATOS / "listas"
+DIR_LISTAS = _LISTAS_ANTIGUAS if DIR_REGISTRO == DIR_DATOS / "registro" else DIR_REGISTRO / "listas"
+if _copiadas := almacen.trae_listas(DIR_LISTAS, _LISTAS_ANTIGUAS, LISTAS):
+    print(f"Listas copiadas de {_LISTAS_ANTIGUAS} a {DIR_LISTAS}: {', '.join(_copiadas)}", flush=True)
+for _n in LISTAS:
+    if not (DIR_LISTAS / f"{_n}.txt").exists():
+        shutil.copyfile(Path(__file__).parent / "listas_defecto" / f"{_n}.txt", DIR_LISTAS / f"{_n}.txt")
 ESTATICO = Path(__file__).parent / "static"
 _RUTA_VERSION = Path(__file__).resolve().parent.parent / "VERSION"
 VERSION = "v" + _RUTA_VERSION.read_text().strip() if _RUTA_VERSION.is_file() else "dev"
@@ -59,6 +57,68 @@ VERSION = "v" + _RUTA_VERSION.read_text().strip() if _RUTA_VERSION.is_file() els
 app = FastAPI(title="Anonimizador", docs_url=None, redoc_url=None, openapi_url=None)
 seguridad = HTTPBasic(realm="Anonimizador", auto_error=False)
 detector = Detector(DIR_LISTAS)
+COLA = tareas.Cola(errores_previstos=(pipeline.ErrorDocumento,))
+
+
+# ----- Errores del almacén y cabeceras de seguridad -----
+@app.exception_handler(almacen.IdNoValido)
+def _id_no_valido(_: Request, __: Exception):
+    return JSONResponse({"detail": "Identificador no válido"}, 400)
+
+
+@app.exception_handler(almacen.NoEncontrado)
+def _no_encontrado(_: Request, e: Exception):
+    return JSONResponse({"detail": str(e)}, 404)
+
+
+@app.exception_handler(almacen.ErrorBorrado)
+def _error_borrado(_: Request, e: Exception):
+    return JSONResponse({"detail": str(e)}, 500)
+
+
+CABECERAS = {
+    # La página solo puede cargar cosas de sí misma y solo puede hablar con este servidor: aunque un
+    # documento consiguiera colar código, no podría enviar nada fuera. («unsafe-inline»: el código de la
+    # web va dentro de la propia página.)
+    "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+                               "img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; "
+                               "form-action 'self'; frame-ancestors 'none'",
+    "X-Frame-Options": "DENY",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "Permissions-Policy": "geolocation=(), microphone=(), camera=()",
+    "Cache-Control": "no-store",        # nada de esto debe quedar en la caché del navegador
+}
+
+
+@app.middleware("http")
+async def _cabeceras(request: Request, siguiente):
+    r = await siguiente(request)
+    for k, v in CABECERAS.items():
+        r.headers.setdefault(k, v)
+    return r
+
+
+# ----- Caducidad: al arrancar y cada hora, sin depender de que alguien abra la web -----
+def _limpia() -> None:
+    n = ALMACEN.limpia(COLA.activas())
+    if n:
+        print(f"Limpieza: {n} documento(s) caducado(s) borrado(s)", flush=True)
+
+
+def _limpia_cada_hora() -> None:
+    while True:
+        time.sleep(3600)
+        try:
+            _limpia()
+        except Exception as e:      # que un fallo puntual no pare la limpieza para siempre
+            print(f"Limpieza: {e!r}", flush=True)
+
+
+if _n := ALMACEN.limpia_interrumpidos():
+    print(f"Limpieza: {_n} análisis interrumpido(s) borrado(s)", flush=True)
+_limpia()
+threading.Thread(target=_limpia_cada_hora, daemon=True, name="limpieza").start()
 
 # ---------------------------------------------------------------------------
 # Sesión: cookie firmada (HMAC). La clave depende de un secreto guardado en el volumen
@@ -70,8 +130,7 @@ if not _RUTA_SECRETO.exists():
     _RUTA_SECRETO.write_bytes(secrets.token_bytes(32))
     _RUTA_SECRETO.chmod(0o600)
 _CLAVE_FIRMA = hmac.new(_RUTA_SECRETO.read_bytes(), CLAVE.encode(), hashlib.sha256).digest()
-_fallos: list[float] = []   # intentos fallidos recientes (freno a la fuerza bruta)
-_lock_fallos = threading.Lock()
+FRENO = Freno()              # tras 10 fallos en 15 minutos desde una dirección, no se comprueba nada más
 
 
 def _firma(caduca: int) -> str:
@@ -93,25 +152,21 @@ def _credenciales_validas(usuario: str, clave: str) -> bool:
     return ok_u and ok_c
 
 
-def _fallo_de_acceso() -> None:
-    """Registra un intento fallido, espera 1 s y, con demasiados seguidos, bloquea 15 min."""
-    ahora = time.time()
-    with _lock_fallos:
-        _fallos[:] = [t for t in _fallos if ahora - t < 900]
-        _fallos.append(ahora)
-        demasiados = len(_fallos) > 10
-    time.sleep(1)
-    if demasiados:
-        raise HTTPException(429, "Demasiados intentos. Espera 15 minutos.")
+def _entra(request: Request, usuario: str, clave: str) -> bool:
+    try:
+        ok = FRENO.intenta(request.client.host if request.client else "", lambda: _credenciales_validas(usuario, clave))
+    except Bloqueado as e:
+        raise HTTPException(429, str(e), headers={"Retry-After": str(e.segundos)}) from None
+    if not ok:
+        time.sleep(1)
+    return ok
 
 
 def _autenticado(request: Request, cred: HTTPBasicCredentials | None) -> bool:
     if _sesion_valida(request.cookies.get(COOKIE)):
         return True
     if cred is not None:   # autenticación básica: pruebas automáticas y scripts
-        if _credenciales_validas(cred.username, cred.password):
-            return True
-        _fallo_de_acceso()
+        return _entra(request, cred.username, cred.password)
     return False
 
 
@@ -119,16 +174,6 @@ def autentica(request: Request, cred: HTTPBasicCredentials | None = Depends(segu
     # Sin cabecera WWW-Authenticate: el navegador no abre su ventanita; la web muestra su página de acceso
     if not _autenticado(request, cred):
         raise HTTPException(401, "Sesión caducada o no iniciada")
-
-
-def _limpia_antiguos() -> None:
-    limite = time.time() - RETENCION_DIAS * 86400
-    for d in DIR_TRABAJOS.iterdir():
-        if d.is_dir() and d.stat().st_mtime < limite:
-            shutil.rmtree(d, ignore_errors=True)
-    for f in DIR_CONV.glob("*.json"):
-        if f.stat().st_mtime < limite:
-            f.unlink(missing_ok=True)
 
 
 def _contexto(texto: str, valor: str, ancho: int = 45) -> dict:
@@ -141,43 +186,6 @@ def _contexto(texto: str, valor: str, ancho: int = 45) -> dict:
     despues = plano(texto[m.end():m.end() + ancho])
     return {"antes": ("…" if m.start() > ancho else "") + antes, "valor": plano(m.group(0)),
             "despues": despues + ("…" if m.end() + ancho < len(texto) else "")}
-
-
-def _ruta_conv(cid: str) -> Path:
-    if not RE_ID.match(cid):
-        raise HTTPException(400, "Identificador no válido")
-    f = DIR_CONV / f"{cid}.json"
-    if not f.is_file():
-        raise HTTPException(404, "Conversación no encontrada (puede haber caducado)")
-    return f
-
-
-def _lee_conv(cid: str) -> dict:
-    return json.loads(_ruta_conv(cid).read_text(encoding="utf-8"))
-
-
-def _guarda_conv(conv: dict) -> None:
-    conv["actualizado"] = time.time()
-    tmp = DIR_CONV / f"{conv['id']}.json.tmp"
-    tmp.write_text(json.dumps(conv, ensure_ascii=False, indent=1), encoding="utf-8")
-    tmp.replace(DIR_CONV / f"{conv['id']}.json")
-
-
-def _dir(job: str) -> Path:
-    if not RE_ID.match(job):
-        raise HTTPException(400, "Identificador no válido")
-    d = DIR_TRABAJOS / job
-    if not d.is_dir():
-        raise HTTPException(404, "Trabajo no encontrado (puede haber caducado)")
-    return d
-
-
-def _lee(d: Path, nombre: str):
-    return json.loads((d / nombre).read_text(encoding="utf-8"))
-
-
-def _escribe(d: Path, nombre: str, datos) -> None:
-    (d / nombre).write_text(json.dumps(datos, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 @app.get("/salud", include_in_schema=False)
@@ -199,8 +207,7 @@ class PeticionAcceso(BaseModel):
 
 @app.post("/api/acceso")
 def acceso(p: PeticionAcceso, request: Request, response: Response):
-    if not _credenciales_validas(p.usuario, p.clave):
-        _fallo_de_acceso()
+    if not _entra(request, p.usuario, p.clave):
         raise HTTPException(401, "Usuario o contraseña incorrectos")
     duracion = SESION_DIAS * 86400 if p.recordar else SESION_CORTA_H * 3600
     caduca = int(time.time() + duracion)
@@ -218,78 +225,181 @@ def salir(response: Response):
     return {"ok": True}
 
 
-@app.post("/api/analizar", dependencies=[Depends(autentica)])
-def analizar(archivo: UploadFile = File(...), terminos: str = Form(""), idioma: str = Form("auto"),
-             conversacion: str = Form(""), nombre_conversacion: str = Form("")):
-    _limpia_antiguos()
-    conv = _lee_conv(conversacion) if conversacion else None
+def _recibe(archivo: UploadFile) -> tuple[str, str, Path]:
+    """Guarda el archivo subido en la carpeta de un trabajo nuevo: (id, nombre, ruta)."""
     nombre = Path(archivo.filename or "documento.pdf").name
     ext = Path(nombre).suffix.lower()
     if ext not in pipeline.EXT_ADMITIDAS:
         raise HTTPException(415, f"Formato no admitido ({ext}). Usa PDF, JPG, PNG o TIFF.")
-
     job = uuid.uuid4().hex
-    d = DIR_TRABAJOS / job
-    d.mkdir(mode=0o700)
+    d = ALMACEN.nuevo(job)
     original = d / f"original{ext}"
     total = 0
-    with original.open("wb") as f:
-        while bloque := archivo.file.read(1024 * 1024):
-            total += len(bloque)
-            if total > MAX_BYTES:
-                f.close()
-                shutil.rmtree(d, ignore_errors=True)
-                raise HTTPException(413, "Archivo demasiado grande")
-            f.write(bloque)
-
     try:
-        ocr = pipeline.prepara(original, d / "trabajo.pdf")
-        paginas = pipeline.extrae_paginas(d / "trabajo.pdf")
-        entidades, idiomas = detector.analiza(paginas, terminos.splitlines(), idioma)
-    except pipeline.ErrorDocumento as e:
-        shutil.rmtree(d, ignore_errors=True)
-        raise HTTPException(422, str(e))
-    except Exception:
+        with original.open("wb") as f:
+            while bloque := archivo.file.read(1024 * 1024):
+                total += len(bloque)
+                if total > MAX_BYTES:
+                    raise HTTPException(413, f"El archivo pasa de {MAX_BYTES // 1048576} MB.")
+                f.write(bloque)
+    except BaseException:
         shutil.rmtree(d, ignore_errors=True)
         raise
-    finally:
-        original.unlink(missing_ok=True)  # el original no se conserva
+    return job, nombre, original
 
-    with _lock_conv:
-        if conv is None:
-            conv = {"id": uuid.uuid4().hex, "creado": time.time(), "mapa": [], "documentos": [],
-                    "nombre": nombre_conversacion.strip()[:80] or f"{Path(nombre).stem} ({time.strftime('%d/%m %H:%M')})"}
-        else:
-            conv = _lee_conv(conv["id"])
-        conv["documentos"].append({"id": job, "nombre": nombre})
-        _guarda_conv(conv)
 
+def _analiza(job: str, nombre: str, original: Path, terminos: str, idioma: str, conversacion: str,
+             nombre_conversacion: str, tarea: tareas.Tarea | None = None) -> None:
+    """Analiza el documento y lo deja listo para revisar. Si falla o se cancela, no queda nada en el NAS."""
+    d = original.parent
+    avanza = tarea.avanza if tarea else (lambda *_: None)
+    try:
+        avanza("preparando")
+        imagenes = pipeline.paginas_con_imagenes(original) if original.suffix == ".pdf" else []
+        ocr = pipeline.prepara(original, d / "trabajo.pdf", lambda hecho, total: avanza("ocr", hecho, total))
+        original.unlink(missing_ok=True)      # el original no se conserva
+        paginas = pipeline.extrae_paginas(d / "trabajo.pdf")
+        entidades, idiomas = detector.analiza(paginas, terminos.splitlines(), idioma,
+                                              avance=lambda hecho, total: avanza("datos", hecho, total))
+        avanza("guardando")
+        texto = pipeline.texto_con_paginas(paginas)
+        for e in entidades:       # frase donde aparece cada dato, para revisar sin abrir el documento
+            e["contexto"] = _contexto(texto, e["valor"])
+        almacen.escribe_json(d / "paginas.json", paginas)
+        almacen.escribe_json(d / "entidades.json", entidades)
+        with ALMACEN.lock:
+            try:
+                conv = ALMACEN.lee_conv(conversacion) if conversacion else None
+            except almacen.NoEncontrado:
+                conv = None                   # la han borrado mientras se analizaba: marcadores nuevos
+            if conv is None:
+                conv = {"id": uuid.uuid4().hex, "creado": time.time(), "mapa": [], "documentos": [],
+                        "nombre": nombre_conversacion.strip()[:80]
+                        or f"{Path(nombre).stem} ({time.strftime('%d/%m %H:%M')})"}
+            conv["documentos"].append({"id": job, "nombre": nombre})
+            # `info.json` va el último: es lo que marca que el documento está completo
+            almacen.escribe_json(d / "info.json", {
+                "id": job, "nombre": nombre, "creado": time.time(), "paginas": len(paginas), "ocr": ocr,
+                "idiomas": sorted(set(idiomas)), "imagenes": imagenes,
+                "conversacion": conv["id"], "nombre_conversacion": conv["nombre"]})
+            ALMACEN.guarda_conv(conv)
+    except BaseException:
+        shutil.rmtree(d, ignore_errors=True)
+        raise
+
+
+def _mapa_con_origen(conv: dict) -> list[dict]:
+    """El mapa de la conversación, con el documento que introdujo cada dato (`doc`). Las entradas de la v1.10
+    y anteriores no lo llevan: si la conversación tiene un solo documento, son suyas."""
+    unico = conv["documentos"][0]["id"] if len(conv["documentos"]) == 1 else ""
+    return [{"doc": unico, **e} for e in conv["mapa"]]
+
+
+def _documento(job: str) -> dict:
+    """Todo lo que la web necesita para revisar un documento, o para volver a él más tarde."""
+    info = ALMACEN.lee(job, "info.json")
+    paginas, entidades = ALMACEN.lee(job, "paginas.json"), ALMACEN.lee(job, "entidades.json")
     texto = pipeline.texto_con_paginas(paginas)
-    # Frase donde aparece cada dato, para revisar sin abrir el documento
+    # Valores que otro documento de la conversación ya convirtió en marcador: se ocultan siempre
+    try:
+        mapa_conv = _mapa_con_origen(ALMACEN.lee_conv(info["conversacion"]))
+    except almacen.NoEncontrado:
+        mapa_conv = []
+    ajenos = {seudo.normaliza(e["valor"]): e for e in mapa_conv if e["doc"] != job}
     for e in entidades:
-        e["contexto"] = _contexto(texto, e["valor"])
-
-    # Valores que ya tienen marcador en la conversación: se aplicarán siempre
-    previos = {seudo.normaliza(e["valor"]): e["marcador"] for e in conv["mapa"]}
-    for e in entidades:
-        if seudo.normaliza(e["valor"]) in previos:
-            e["marcador"] = previos.pop(seudo.normaliza(e["valor"]))
-            e["marcado"] = True
+        if m := ajenos.pop(seudo.normaliza(e["valor"]), None):
+            e["marcador"], e["marcado"] = m["marcador"], True
     siguiente = max((e["id"] for e in entidades), default=-1) + 1
-    for m in conv["mapa"]:
-        if seudo.normaliza(m["valor"]) in previos and seudo.cuenta(texto, m["valor"]):
+    for m in ajenos.values():
+        if n := seudo.cuenta(texto, m["valor"]):
             entidades.append({"id": siguiente, "valor": m["valor"], "tipo": m["tipo"], "score": 1.0,
                               "origen": "conversación", "etiqueta": reglas.ETIQUETAS.get(m["tipo"], "DATO"),
-                              "apariciones": seudo.cuenta(texto, m["valor"]), "marcado": True,
-                              "marcador": m["marcador"], "contexto": _contexto(texto, m["valor"])})
+                              "apariciones": n, "marcado": True, "marcador": m["marcador"],
+                              "contexto": _contexto(texto, m["valor"])})
             siguiente += 1
+    revision = ALMACEN.lee(job, "revision.json", defecto={})
+    if revision:
+        elegidas = set(revision["seleccion"])
+        for e in entidades:
+            if not e.get("marcador"):
+                e["marcado"] = e["id"] in elegidas
+    salida = {**info, "entidades": entidades, "texto": texto, "extra": revision.get("extra", []),
+              "caduca": ALMACEN.caduca(job)}
+    resultado = ALMACEN.lee(job, "resultado.json", defecto={})
+    if not resultado and (mapa := ALMACEN.lee(job, "mapa.json", defecto={})):      # generado con la v1.10 o anterior
+        resultado = {"mapa": mapa, "avisos": [], "residuales_pdf": [], "residuales_texto": []}
+    if resultado and (ALMACEN.dir(job) / "texto.txt").is_file():
+        salida["resultado"] = {**resultado, "texto": (ALMACEN.dir(job) / "texto.txt").read_text(encoding="utf-8")}
+    return salida
 
-    info = {"id": job, "nombre": nombre, "creado": time.time(), "paginas": len(paginas), "ocr": ocr,
-            "idiomas": sorted(set(idiomas)), "conversacion": conv["id"], "nombre_conversacion": conv["nombre"]}
-    _escribe(d, "info.json", info)
-    _escribe(d, "paginas.json", paginas)
-    _escribe(d, "entidades.json", entidades)
-    return {**info, "entidades": entidades, "texto": texto}
+
+@app.post("/api/analizar", dependencies=[Depends(autentica)])
+def analizar(archivo: UploadFile = File(...), terminos: str = Form(""), idioma: str = Form("auto"),
+             conversacion: str = Form(""), nombre_conversacion: str = Form("")):
+    """Analiza y responde al terminar (para scripts y pruebas; la web usa /api/documentos)."""
+    if conversacion:
+        ALMACEN.lee_conv(conversacion)
+    job, nombre, original = _recibe(archivo)
+    try:
+        _analiza(job, nombre, original, terminos, idioma, conversacion, nombre_conversacion)
+    except pipeline.ErrorDocumento as e:
+        raise HTTPException(422, str(e)) from e
+    return _documento(job)
+
+
+@app.post("/api/documentos", status_code=202, dependencies=[Depends(autentica)])
+def documento_nuevo(archivo: UploadFile = File(...), terminos: str = Form(""), idioma: str = Form("auto"),
+                    conversacion: str = Form("")):
+    """Pone el documento en cola y responde al momento. El progreso, en /api/tareas/<id>."""
+    if conversacion:
+        ALMACEN.lee_conv(conversacion)
+    job, nombre, original = _recibe(archivo)
+    COLA.lanza(tareas.Tarea(job, nombre, lambda t: _analiza(job, nombre, original, terminos, idioma, conversacion, "", t)))
+    return COLA.estado(job)
+
+
+@app.get("/api/tareas/{job}", dependencies=[Depends(autentica)])
+def tarea_estado(job: str):
+    if estado := COLA.estado(job):
+        return estado
+    ALMACEN.dir(job)            # 404 si no existe
+    return {"id": job, "estado": "listo"}
+
+
+@app.post("/api/tareas/{job}/cancelar", dependencies=[Depends(autentica)])
+def tarea_cancela(job: str):
+    return {"cancelada": COLA.cancela(job)}
+
+
+@app.get("/api/documentos", dependencies=[Depends(autentica)])
+def documentos_recientes():
+    return {"documentos": ALMACEN.documentos(), "en_marcha": COLA.pendientes(), "retencion_dias": RETENCION_DIAS}
+
+
+@app.get("/api/documentos/{job}", dependencies=[Depends(autentica)])
+def documento_abre(job: str):
+    return _documento(job)
+
+
+@app.delete("/api/documentos/{job}", dependencies=[Depends(autentica)])
+def documento_borra(job: str):
+    ALMACEN.borra_documento(job)
+    return {"ok": True}
+
+
+class PeticionRevision(BaseModel):
+    seleccion: list[int] = Field(default=[], max_length=20_000)
+    extra: list[str] = Field(default=[], max_length=2_000)
+
+
+@app.put("/api/documentos/{job}/revision", dependencies=[Depends(autentica)])
+def documento_revision(job: str, p: PeticionRevision):
+    """Guarda lo que se va marcando en la revisión, para no perderlo si se cierra la página."""
+    d = ALMACEN.dir(job)
+    fecha = d.stat().st_mtime
+    almacen.escribe_json(d / "revision.json", p.model_dump())
+    os.utime(d, (fecha, fecha))        # revisar no alarga el plazo de borrado
+    return {"ok": True}
 
 
 class PeticionGenerar(BaseModel):
@@ -300,9 +410,9 @@ class PeticionGenerar(BaseModel):
 
 @app.post("/api/generar/{job}", dependencies=[Depends(autentica)])
 def generar(job: str, p: PeticionGenerar):
-    d = _dir(job)
-    paginas = _lee(d, "paginas.json")
-    entidades = {e["id"]: e for e in _lee(d, "entidades.json")}
+    d = ALMACEN.dir(job)
+    paginas = ALMACEN.lee(job, "paginas.json")
+    entidades = {e["id"]: e for e in ALMACEN.lee(job, "entidades.json")}
     items = [{"valor": entidades[i]["valor"], "tipo": entidades[i]["tipo"]} for i in p.seleccion if i in entidades]
     for t in p.extra:
         valor, _, tipo = t.partition(";")
@@ -310,13 +420,14 @@ def generar(job: str, p: PeticionGenerar):
             items.append({"valor": valor.strip(), "tipo": reglas.tipo_desde(tipo)})
 
     texto = pipeline.texto_con_paginas(paginas)
-    cid = _lee(d, "info.json")["conversacion"]
-    with _lock_conv:
-        conv = _lee_conv(cid)
-        mapa_total = seudo.construye_mapa(texto, items, previo=conv["mapa"])
-        conv["mapa"] = [{k: e[k] for k in ("marcador", "valor", "tipo")} for e in mapa_total]
-        _guarda_conv(conv)
-    mapa = [e for e in mapa_total if e["apariciones"] > 0]   # lo que aparece en ESTE documento
+    cid = ALMACEN.lee(job, "info.json")["conversacion"]
+    with ALMACEN.lock:
+        conv = ALMACEN.lee_conv(cid)
+        mapa_total = [{"doc": job, **e} for e in seudo.construye_mapa(texto, items, previo=_mapa_con_origen(conv))]
+        conv["mapa"] = [{k: e[k] for k in ("marcador", "valor", "tipo", "doc")} for e in mapa_total]
+        ALMACEN.guarda_conv(conv)
+    # Lo que se oculta en ESTE documento
+    mapa = [{k: v for k, v in e.items() if k != "doc"} for e in seudo.aplicables(mapa_total, job, items)]
     salida = seudo.aplica(texto, mapa)
     if p.instruccion:
         salida = seudo.INSTRUCCION_LLM + salida
@@ -324,22 +435,21 @@ def generar(job: str, p: PeticionGenerar):
     avisos = pipeline.tacha(d / "trabajo.pdf", d / "tachado.pdf", mapa)
     # Verificación: ¿queda algún valor en el PDF tachado o en el texto?
     texto_pdf = "\n".join(pipeline.extrae_paginas(d / "tachado.pdf"))
-    resto_pdf = seudo.residuales(texto_pdf, mapa)
-    resto_txt = seudo.residuales(salida, mapa)
-
+    resultado = {"mapa": mapa, "avisos": avisos, "residuales_pdf": seudo.residuales(texto_pdf, mapa),
+                 "residuales_texto": seudo.residuales(salida, mapa)}
+    almacen.escribe_json(d / "revision.json", {"seleccion": p.seleccion, "extra": p.extra})
+    almacen.escribe_json(d / "resultado.json", resultado)
     (d / "texto.txt").write_text(salida, encoding="utf-8")
-    _escribe(d, "mapa.json", mapa)
     os.utime(d)
-    return {"texto": salida, "mapa": mapa, "avisos": avisos,
-            "residuales_pdf": resto_pdf, "residuales_texto": resto_txt}
+    return {"texto": salida, **resultado}
 
 
 @app.get("/api/descargar/{job}/{fichero}", dependencies=[Depends(autentica)])
 def descargar(job: str, fichero: str):
-    d = _dir(job)
+    d = ALMACEN.dir(job)
     if fichero not in {"tachado.pdf", "texto.txt"} or not (d / fichero).is_file():
         raise HTTPException(404, "No disponible")
-    base = Path(_lee(d, "info.json")["nombre"]).stem
+    base = Path(ALMACEN.lee(job, "info.json")["nombre"]).stem
     sufijo = "_anonimizado.pdf" if fichero.endswith(".pdf") else "_anonimizado.txt"
     return FileResponse(d / fichero, filename=base + sufijo)
 
@@ -492,13 +602,7 @@ def registro_borra(ref: str):
 
 @app.get("/api/conversaciones", dependencies=[Depends(autentica)])
 def conversaciones():
-    _limpia_antiguos()
-    out = []
-    for f in DIR_CONV.glob("*.json"):
-        c = json.loads(f.read_text(encoding="utf-8"))
-        out.append({"id": c["id"], "nombre": c["nombre"], "actualizado": c["actualizado"],
-                    "documentos": [x["nombre"] for x in c["documentos"]], "marcadores": len(c["mapa"])})
-    return sorted(out, key=lambda c: c["actualizado"], reverse=True)
+    return ALMACEN.lista_conversaciones()
 
 
 class PeticionRestaurar(BaseModel):
@@ -507,38 +611,41 @@ class PeticionRestaurar(BaseModel):
 
 @app.post("/api/restaurar/{cid}", dependencies=[Depends(autentica)])
 def restaurar(cid: str, p: PeticionRestaurar):
-    texto, desconocidos = seudo.restaura(p.texto, _lee_conv(cid)["mapa"])
+    texto, desconocidos = seudo.restaura(p.texto, ALMACEN.lee_conv(cid)["mapa"])
     return {"texto": texto, "desconocidos": desconocidos}
 
 
 @app.delete("/api/conversaciones/{cid}", dependencies=[Depends(autentica)])
 def borrar_conversacion(cid: str):
-    with _lock_conv:
-        conv = _lee_conv(cid)
-        for doc in conv["documentos"]:
-            if RE_ID.match(doc["id"]):
-                shutil.rmtree(DIR_TRABAJOS / doc["id"], ignore_errors=True)
-        _ruta_conv(cid).unlink()
+    ALMACEN.borra_conversacion(cid)
     return {"ok": True}
 
 
 class PeticionListas(BaseModel):
     terminos: str
     permitidos: str
+    version: str = ""       # la que devolvió GET; si ya no es la actual, 409 (la web junta los cambios)
+
+
+_lock_listas = threading.Lock()
+
+
+def _listas() -> dict:
+    d = {n: (DIR_LISTAS / f"{n}.txt").read_text(encoding="utf-8") for n in LISTAS}
+    d["version"] = hashlib.sha256("\0".join(d[n] for n in LISTAS).encode()).hexdigest()[:16]
+    return d
 
 
 @app.get("/api/listas", dependencies=[Depends(autentica)])
 def leer_listas():
-    return {n: (DIR_LISTAS / f"{n}.txt").read_text(encoding="utf-8") for n in LISTAS}
+    with _lock_listas:
+        return _listas()
 
 
 class PeticionTermino(BaseModel):
     lista: str          # "terminos" (Ocultar siempre) o "permitidos" (No ocultar nunca)
     valor: str
     tipo: str = ""      # solo para "terminos": PERSONA, LUGAR, DNI…
-
-
-_lock_listas = threading.Lock()
 
 
 def _valida_termino(p: PeticionTermino) -> tuple[Path, str]:
@@ -596,8 +703,11 @@ def guardar_listas(p: PeticionListas):
         if len(getattr(p, n)) > 200_000:
             raise HTTPException(413, f"La lista {n} es demasiado larga")
     with _lock_listas:
+        if p.version and p.version != _listas()["version"]:
+            raise HTTPException(409, "Las listas han cambiado desde que las abriste.")
         for n in LISTAS:
             tmp = DIR_LISTAS / f"{n}.txt.tmp"
             tmp.write_text(getattr(p, n).replace("\r\n", "\n"), encoding="utf-8")
             tmp.replace(DIR_LISTAS / f"{n}.txt")
-    return {"ok": True}
+        version = _listas()["version"]
+    return {"ok": True, "version": version}

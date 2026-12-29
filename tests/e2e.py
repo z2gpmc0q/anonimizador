@@ -493,6 +493,61 @@ comprueba(st == 200 and reg["copias"] == [], "registro vacío al terminar")
 st, _ = peticion("GET", "/api/registro", auth=False)
 comprueba(st == 401, "registro sin credenciales → 401")
 
+print("\n[Análisis en segundo plano, recientes y reabrir]")
+cuerpo, tipo = multipart(FIX / "contrato_con_firma.pdf", {})
+st, t = peticion("POST", "/api/documentos", cuerpo, tipo)
+comprueba(st == 202 and t["estado"] in ("en_cola", "en_curso"), f"responde al momento ({st})")
+doc, fases = t["id"] if st == 202 else "0" * 32, set()
+for _ in range(600):
+    st, t = peticion("GET", f"/api/tareas/{doc}")
+    fases.add(t["fase"]) if st == 200 and t.get("fase") else None
+    if st != 200 or t["estado"] not in ("en_cola", "en_curso"):
+        break
+    time.sleep(0.2)
+comprueba(st == 200 and t["estado"] == "listo" and "datos" in fases, f"termina y cuenta por dónde va {sorted(fases)}")
+st, d = peticion("GET", f"/api/documentos/{doc}")
+comprueba(st == 200 and d["imagenes"] == [2] and "resultado" not in d, f"detecta la imagen de la página 2 {d.get('imagenes') if st == 200 else d}")
+dni = next(e["id"] for e in d["entidades"] if e["valor"] == "38291746N")
+todos = [e["id"] for e in d["entidades"] if e["marcado"]]
+
+
+def oculta(seleccion):
+    return peticion("POST", f"/api/generar/{doc}", json.dumps({"seleccion": seleccion}).encode(), "application/json")[1]["texto"]
+
+
+comprueba("38291746N" not in oculta(todos) and "38291746N" in oculta([i for i in todos if i != dni]),
+          "desmarcar un dato y repetir lo deja visible")
+st, d = peticion("GET", f"/api/documentos/{doc}")
+comprueba(st == 200 and "38291746N" in d["resultado"]["texto"] and not next(e for e in d["entidades"] if e["id"] == dni)["marcado"],
+          "al reabrirlo están el resultado y lo que se marcó")
+st, r = peticion("GET", "/api/documentos")
+este = next((x for x in r["documentos"] if x["id"] == doc), {}) if st == 200 else {}
+comprueba(este.get("estado") == "listo" and este["caduca"] > time.time(), "sale en recientes con su caducidad")
+st, _ = peticion("DELETE", f"/api/documentos/{doc}")
+st2, _ = peticion("GET", f"/api/documentos/{doc}")
+comprueba((st, st2) == (200, 404), "se borra")
+cuerpo, tipo = multipart(FIX / "escaneado_4_paginas.pdf", {})
+st, t = peticion("POST", "/api/documentos", cuerpo, tipo)
+time.sleep(3)
+st, c = peticion("POST", f"/api/tareas/{t['id']}/cancelar")
+for _ in range(100):
+    _, t2 = peticion("GET", f"/api/tareas/{t['id']}")
+    if t2["estado"] not in ("en_cola", "en_curso"):
+        break
+    time.sleep(0.2)
+_, r = peticion("GET", "/api/documentos")
+comprueba(c == {"cancelada": True} and t2["estado"] == "cancelada" and not any(x["id"] == t["id"] for x in r["documentos"]),
+          "cancelar en pleno OCR no deja nada")
+st, _ = peticion("GET", "/api/documentos/" + "0" * 32)
+st2, _ = peticion("GET", "/api/documentos/no-valido")
+comprueba((st, st2) == (404, 400), "identificadores desconocidos o no válidos")
+_, l1 = peticion("GET", "/api/listas")
+termino("anadir", "terminos", "Otra Persona", "PERSONA")
+st, _ = peticion("PUT", "/api/listas", json.dumps(l1).encode(), "application/json")
+_, l2 = peticion("GET", "/api/listas")
+comprueba(st == 409 and "Otra Persona" in l2["terminos"], "guardar listas desfasadas no pisa los cambios de otro (409)")
+termino("quitar", "terminos", "Otra Persona")
+
 print("\n[Limpieza]")
 st, t = peticion("GET", "/api/conversaciones")
 comprueba(st == 200 and len(t) == 1 and len(t[0]["documentos"]) == 4, "una conversación con 4 documentos")
@@ -501,6 +556,18 @@ for c in t:
 comprueba(st == 200, "borrar conversación")
 st, t = peticion("GET", "/api/conversaciones")
 comprueba(st == 200 and t == [], "no queda nada")
+st, t = peticion("GET", "/api/documentos")
+comprueba(st == 200 and t["documentos"] == [] and t["en_marcha"] == [], "tampoco en recientes")
+
+print("\n[Protecciones]")
+with urllib.request.urlopen(BASE + "/", timeout=30) as resp:
+    cab = resp.headers
+comprueba("connect-src 'self'" in cab.get("Content-Security-Policy", "") and cab.get("X-Frame-Options") == "DENY"
+          and cab.get("X-Content-Type-Options") == "nosniff" and cab.get("Cache-Control") == "no-store", "cabeceras de seguridad")
+# Va lo último: deja bloqueada la dirección de esta prueba durante 15 minutos
+codigos = [acceso(USER, "mala" * 4, False)[0] for _ in range(11)]
+comprueba(codigos[-1] == 429 and acceso(USER, CLAVE, False)[0] == 429, f"tras 10 fallos no entra ni la contraseña correcta {codigos}")
+comprueba(con_cookie("/api/listas", cookie)[0] == 200, "las sesiones ya abiertas siguen funcionando")
 
 print(f"\n{'TODO CORRECTO' if not fallos else f'{len(fallos)} FALLO(S)'}")
 sys.exit(1 if fallos else 0)

@@ -26,6 +26,8 @@ button, input { font: inherit; color: inherit; }
 :focus-visible { outline: 3px solid var(--c-vivienda); outline-offset: 2px; border-radius: 6px; }
 .hoja { width: 100%; max-width: 380px; background: var(--hoja); border: 1px solid var(--linea); border-radius: 14px; padding: 26px; }
 .marca { display: flex; align-items: center; gap: 10px; font-weight: 650; font-size: 17px; margin-bottom: 18px; }
+main { width: 100%; max-width: 380px; }
+.marca h1 { margin: 0; font: inherit; }
 .marca i { display: inline-block; width: 30px; height: 12px; border-radius: 3px; background: var(--tinta); position: relative; }
 .marca i::after { content: ""; position: absolute; left: 4px; top: 4px; width: 14px; height: 4px; border-radius: 2px; background: var(--c-persona); }
 label { display: block; font-size: 14px; color: var(--gris); margin: 12px 0 4px; }
@@ -42,8 +44,9 @@ input[type=text], input[type=password] { width: 100%; padding: 11px 12px; border
 </style>
 </head>
 <body>
+<main>
 <form class="hoja" id="f" autocomplete="on">
-  <div class="marca"><i aria-hidden="true"></i><span>Anonimizador</span></div>
+  <div class="marca"><i aria-hidden="true"></i><h1>Anonimizador</h1></div>
   <label for="u">Usuario</label>
   <input type="text" id="u" name="username" autocomplete="username" autocapitalize="off" required autofocus>
   <label for="c">Contraseña</label>
@@ -53,6 +56,7 @@ input[type=text], input[type=password] { width: 100%; padding: 11px 12px; border
   <button class="btn" id="b" type="submit">Entrar</button>
   <div class="msg oculto" id="m" role="alert"></div>
 </form>
+</main>
 <script>
 document.getElementById('f').addEventListener('submit', async ev => {
   ev.preventDefault();

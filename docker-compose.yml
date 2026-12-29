@@ -2,14 +2,14 @@
 # Antes de desplegar, cambia ANON_PASSWORD.
 services:
   anonimizador:
-    image: ghcr.io/z2gpmc0q/anonimizador:v1.10.0   # versión fija: para actualizar, cambia el número
+    image: ghcr.io/z2gpmc0q/anonimizador:v1.11.0   # versión fija: para actualizar, cambia el número
     container_name: anonimizador
     restart: unless-stopped
     environment:
       ANON_USER: "anon"
       ANON_PASSWORD: "CAMBIA-ESTO-por-una-clave-larga"   # mínimo 12 caracteres, distinta a la del NAS
       SESSION_DAYS: "30"         # «Recordarme en este dispositivo»: días sin pedir la contraseña
-      RETENTION_DAYS: "1"        # se borra todo a las 24 h (o al pulsar «Terminar y borrar»)
+      RETENTION_DAYS: "1"        # días que los documentos siguen en el NAS (en «Documentos recientes»); luego se borran solos
       MAX_MB: "50"
       IDLE_SECONDS: "900"        # libera los modelos tras 15 min sin uso (0 = nunca)
       GLINER: "1"                # segundo detector de datos personales (0 = desactivado)
@@ -17,8 +17,8 @@ services:
     ports:
       - "8010:8010"              # 8000 = Paperless, 2283 = Immich. NO abrir en el router.
     volumes:
-      - anon_datos:/data         # trabajos temporales y listas (volumen Docker, en el SSD)
-      - anon_registro:/registro  # registro de copias del DNI entregadas: inclúyelo en la copia de seguridad
+      - anon_datos:/data         # trabajos temporales (volumen Docker, en el SSD)
+      - anon_registro:/registro  # listas y registro de copias entregadas: inclúyelo en la copia de seguridad
     # --- Endurecimiento (menor privilegio) ---
     user: "10001:10001"
     read_only: true

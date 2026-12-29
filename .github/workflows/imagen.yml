@@ -31,6 +31,11 @@ jobs:
           pip install -q python-stdnum
           python3 tests/test_basico.py
 
+      - name: Errores típicos en el código (ruff)
+        run: |
+          pip install -q ruff
+          ruff check app scripts tests --select E9,F,B --ignore B008,B904,B905
+
       - name: Generar documentos ficticios de prueba
         run: |
           sudo apt-get install -y -qq fonts-dejavu-core >/dev/null
@@ -73,11 +78,18 @@ jobs:
           docker run --rm --network sinred -v "$PWD/tests:/tests:ro" -v "$PWD/salida:/salida" -e SALIDA=/salida \
             python:3.12-slim python3 /tests/e2e.py http://anon:8010 ci clave-de-prueba-ci
 
-      - name: Guardar ejemplos de la marca de agua (para revisarlos a ojo)
+      - name: Prueba de pantalla en un móvil simulado (Chromium, gestos táctiles)
+        run: |
+          pip install -q playwright pillow
+          playwright install --with-deps chromium >/dev/null
+          ip=$(docker inspect -f '{{.NetworkSettings.Networks.sinred.IPAddress}}' anon)
+          python3 tests/ui.py "http://$ip:8010" ci clave-de-prueba-ci salida
+
+      - name: Guardar los ejemplos y las capturas (para revisarlos a ojo)
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: ejemplos-marca-de-agua
+          name: ejemplos-y-capturas
           path: salida/
           if-no-files-found: ignore
           retention-days: 14
