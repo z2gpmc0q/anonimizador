@@ -75,6 +75,7 @@ main { max-width: 820px; margin: 0 auto; padding: 8px 20px 60px; }
 
 /* ===== Hoja (superficie principal) ===== */
 .hoja { background: var(--hoja); border: 1px solid var(--linea); border-radius: 14px; padding: 26px; }
+#p-doc .hoja + .hoja { margin-top: 16px; }
 h2 { font-size: 22px; line-height: 1.25; margin: 0 0 6px; letter-spacing: -.015em; font-weight: 650; }
 .sub { color: var(--gris); margin: 0 0 20px; max-width: 62ch; }
 
@@ -90,6 +91,22 @@ h2 { font-size: 22px; line-height: 1.25; margin: 0 0 6px; letter-spacing: -.015e
 .zona input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .archivo { display: inline-flex; align-items: center; gap: 8px; background: var(--c-otros); color: #1C2433; padding: 4px 12px; border-radius: 999px; font-size: 14px; }
 /* escaneo durante el análisis (respuesta a la acción del usuario) */
+.marca h1 { margin: 0; font: inherit; letter-spacing: inherit; }
+.progreso { border: 1px solid var(--linea); border-radius: 12px; background: var(--papel); padding: 14px 16px; margin-top: 18px; }
+.progreso b { display: block; font-size: 15.5px; font-weight: 650; }
+.progreso progress { display: block; width: 100%; height: 10px; margin: 10px 0 8px; appearance: none; border: 0; border-radius: 999px; overflow: hidden; background: var(--linea); accent-color: var(--accion); }
+.progreso progress::-webkit-progress-bar { background: var(--linea); }
+.progreso progress::-webkit-progress-value { background: var(--accion); transition: width .4s; }
+.progreso progress::-moz-progress-bar { background: var(--accion); }
+.progreso small { display: block; color: var(--gris); font-size: 13.5px; line-height: 1.4; }
+.recientes { display: grid; gap: 8px; margin-top: 14px; }
+.reciente { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: center; border: 1px solid var(--linea); border-radius: 12px; padding: 12px 14px; background: var(--papel); }
+.reciente b { font-weight: 650; font-size: 15.5px; overflow-wrap: anywhere; }
+.reciente small { color: var(--gris); font-size: 13.5px; line-height: 1.4; }
+.reciente .acc { display: flex; gap: 6px; grid-row: 1 / span 2; grid-column: 2; }
+.reciente .btn { min-height: 44px; padding: 0 16px; font-size: 14.5px; }
+@media (max-width: 560px) { .reciente { grid-template-columns: 1fr; } .reciente .acc { grid-row: auto; grid-column: 1; margin-top: 6px; } }
+@media (prefers-reduced-motion: reduce) { .progreso progress::-webkit-progress-value { transition: none; } }
 .zona.analizando { cursor: progress; border-style: solid; }
 .zona.analizando::after { content: ""; position: absolute; left: 0; right: 0; height: 3px; top: 0;
   background: var(--c-persona); box-shadow: 0 0 18px 4px color-mix(in srgb, var(--c-persona) 70%, transparent); animation: escaneo 1.6s ease-in-out infinite alternate; }
@@ -171,8 +188,8 @@ textarea { resize: vertical; }
 body.con-barra main { padding-bottom: 140px; }
 .barra-sel .sel-txt { flex: 1 1 160px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--serif); }
 .barra-sel select { width: auto; flex: none; background: var(--papel); color: var(--tinta); border: 0; }
-.barra-sel .btn.principal { background: var(--c-persona); color: #1C2433; border-color: var(--c-persona); min-height: 40px; padding: 8px 16px; }
-.barra-sel .btn.discreto { color: var(--papel); min-height: 40px; }
+.barra-sel .btn.principal { background: var(--c-persona); color: #1C2433; border-color: var(--c-persona); min-height: 44px; padding: 8px 16px; }
+.barra-sel .btn.discreto { color: var(--papel); min-height: 44px; }
 
 /* ===== Resultado: documento con barras de tinta ===== */
 .documento { font-family: var(--serif); font-size: 16.5px; line-height: 1.7; white-space: pre-wrap; word-break: break-word;
@@ -289,12 +306,12 @@ body.fijo { overflow: hidden; }
 .opcion-copia small { display: block; color: var(--gris); font-size: 13.5px; line-height: 1.4; margin-top: 2px; }
 .bloque-opcion { padding: 12px 2px 0; }
 .camaras { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-.camaras .btn { min-height: 40px; padding: 8px 14px; font-size: 14.5px; cursor: pointer; }
+.camaras .btn { min-height: 44px; padding: 8px 14px; font-size: 14.5px; cursor: pointer; }
 .oculto-accesible { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; pointer-events: none; }
 .filtros-registro { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
 .filtros-registro input[type=search] { flex: 1 1 220px; font: inherit; font-size: 15px; padding: 8px 10px; border: 1px solid var(--linea);
   border-radius: var(--r); background: var(--papel); color: var(--tinta); }
-.filtros-registro select { width: auto; flex: 0 0 auto; }
+.filtros-registro select { width: auto; flex: 0 0 auto; min-height: 44px; }
 .copias { display: grid; gap: 10px; margin-top: 12px; }
 .copia { border: 1px solid var(--linea); border-radius: var(--r); padding: 12px 14px; background: var(--papel); }
 .copia.toca { border-color: var(--aviso); box-shadow: inset 4px 0 0 var(--aviso); }
@@ -321,7 +338,7 @@ body.fijo { overflow: hidden; }
 /* ===== Móvil ===== */
 @media (max-width: 640px) {
   header { padding: 12px 14px 0; }
-  .marca span { display: none; }
+  .marca h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   main { padding: 4px 12px 40px; }
   .hoja { padding: 18px 16px; border-radius: 12px; }
   h2 { font-size: 20px; }
@@ -339,11 +356,11 @@ body.fijo { overflow: hidden; }
 </head>
 <body>
 <header>
-  <div class="marca"><i aria-hidden="true"></i><span>Anonimizador</span><small id="version" class="version"></small></div>
+  <div class="marca"><i aria-hidden="true"></i><h1>Anonimizador</h1><small id="version" class="version"></small></div>
   <nav aria-label="Secciones">
     <button id="t-doc" class="on" onclick="pestana('doc')">Documento</button>
     <button id="t-marca" onclick="pestana('marca')">Copia DNI<span id="insignia" class="insignia oculto" title="Copias de las que ya toca pedir el borrado"></span></button>
-    <button id="t-list" onclick="pestana('list')">Listas</button>
+    <button id="t-list" onclick="pestana('list')">Listas<span id="punto-listas" class="insignia oculto" title="Cambios sin guardar">•</span></button>
     <button id="t-salir" onclick="salir()" title="Cerrar la sesión en este dispositivo">Salir</button>
   </nav>
 </header>
@@ -388,7 +405,20 @@ body.fijo { overflow: hidden; }
       <button class="btn principal" id="b-analizar" onclick="analizar()" disabled>Buscar datos personales</button>
       <span class="estado" id="e-analizar" role="status"></span>
     </div>
+    <div class="progreso oculto" id="progreso">
+      <b id="pr-titulo" role="status"></b>
+      <progress id="pr-barra" aria-labelledby="pr-titulo"></progress>
+      <small id="pr-nota"></small>
+      <div class="acciones" style="margin-top:10px"><button class="btn" id="b-cancelar" onclick="cancelarAnalisis()">Cancelar</button></div>
+    </div>
     <div id="m-analizar"></div>
+  </section>
+
+  <section class="hoja oculto" id="s-recientes">
+    <h2>Documentos recientes</h2>
+    <p class="sub" id="rec-nota"></p>
+    <div id="m-recientes"></div>
+    <div class="recientes" id="recientes"></div>
   </section>
 
   <!-- Paso 2 -->
@@ -419,6 +449,7 @@ body.fijo { overflow: hidden; }
       <button class="btn discreto" onclick="reiniciar()">Empezar de nuevo</button>
       <span class="estado" id="e-generar" role="status"></span>
     </div>
+    <div id="m-revisar"></div>
   </section>
 
   <!-- Paso 3 -->
@@ -433,6 +464,7 @@ body.fijo { overflow: hidden; }
       <a class="btn" id="d-pdf" href="#">PDF tachado</a>
       <a class="btn" id="d-txt" href="#">Texto (.txt)</a>
     </div>
+    <div id="m-imagenes"></div>
 
     <div class="bloque">
       <details id="restaurar">
@@ -448,8 +480,9 @@ body.fijo { overflow: hidden; }
 
     <div class="bloque acciones" style="margin-top:22px">
       <button class="btn" onclick="reiniciar()">Anonimizar otro documento</button>
-      <button class="btn discreto" onclick="terminar()">Terminar y borrar del NAS</button>
+      <button class="btn discreto" id="b-terminar" onclick="terminar()">Terminar y borrar del NAS</button>
     </div>
+    <div id="m-terminar"></div>
   </section>
 </div>
 
@@ -695,7 +728,8 @@ body.fijo { overflow: hidden; }
         <textarea id="l-permitidos" aria-label="No ocultar nunca"></textarea>
       </div>
     </div>
-    <div class="acciones"><button class="btn principal" onclick="guardarListas()">Guardar listas</button></div>
+    <div class="acciones"><button class="btn principal" id="b-listas" onclick="guardarListas()">Guardar listas</button>
+      <span class="estado" id="e-listas" role="status"></span></div>
     <div id="m-list"></div>
   </section>
 </div>
@@ -723,7 +757,7 @@ const TIPO = {  // etiqueta del marcador -> [categoría, nombre]
 const catDe = etq => (TIPO[etq] || ['otros', etq])[0];
 const colorDe = etq => `var(${CAT[catDe(etq)].v})`;
 
-let job = null, conv = null, entidades = [], textoSalida = '', textoDoc = '', anadidos = [], seleccion = '';
+let job = null, conv = null, entidades = [], textoSalida = '', textoDoc = '', anadidos = [], seleccion = '', docAbierto = null;
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const msg = (id, tipo, html) => { $(id).innerHTML = html ? `<div class="msg ${tipo}" role="alert">${html}</div>` : ''; };
@@ -732,7 +766,7 @@ async function api(url, opts) {
   const r = await fetch(url, opts);
   if (r.status === 401) { location.replace('/'); throw new Error('Sesión caducada: vuelve a entrar'); }
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(d.detail || `Error ${r.status}`);
+  if (!r.ok) throw Object.assign(new Error(typeof d.detail === 'string' ? d.detail : `Error ${r.status}`), { estado: r.status });
   return d;
 }
 
@@ -745,12 +779,14 @@ async function salir() {
 function pestana(p) {
   for (const x of ['doc', 'marca', 'list']) { $('p-' + x).classList.toggle('oculto', x !== p); $('t-' + x).classList.toggle('on', x === p); }
   if (p === 'list') cargarListas();
+  if (p === 'doc') cargarRecientes();
   if (p === 'marca' && !$('ms-tapar').classList.contains('oculto')) ajustaVisor();
 }
 function paso(n) {
   [1, 2, 3].forEach(i => { $('paso' + i).className = i < n ? 'hecho' : i === n ? 'activo' : ''; });
   $('s-revisar').classList.toggle('oculto', n < 2);
   $('s-resultado').classList.toggle('oculto', n < 3);
+  pintaRecientes();
   const destino = n === 2 ? 's-revisar' : n === 3 ? 's-resultado' : 's-subir';
   if (n > 1) $(destino).scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
 }
@@ -776,25 +812,158 @@ async function cargarAnteriores() {
     $('conv').innerHTML = '<option value="">Nuevos para este documento</option>' +
       c.map(x => `<option value="${x.id}">Los mismos que «${esc(x.documentos[0] || x.nombre)}»</option>`).join('');
   } catch (_) {}
+  cargarRecientes();
 }
 
+/* ---------- Documentos recientes: volver a uno, poner los nombres o borrarlo ---------- */
+let recientes = { documentos: [], en_marcha: [], retencion_dias: 0 };
+async function cargarRecientes() {
+  try { recientes = await api('/api/documentos'); pintaRecientes(); }
+  catch (e) { msg('m-recientes', 'error', `No se han podido cargar: ${esc(e.message)}`); }
+}
+function haceCuanto(t) {
+  const m = Math.round((Date.now() / 1000 - t) / 60);
+  if (m < 1) return 'ahora mismo';
+  if (m < 60) return `hace ${m} min`;
+  if (m < 60 * 24) return `hace ${Math.round(m / 60)} h`;
+  const d = Math.round(m / 1440); return d === 1 ? 'ayer' : `hace ${d} días`;
+}
+function dentroDe(t) {
+  const h = (t - Date.now() / 1000) / 3600;
+  if (h < 1) return 'en menos de una hora';
+  if (h < 48) return `en ${Math.round(h)} h`;
+  return `en ${Math.round(h / 24)} días`;
+}
+function pintaRecientes() {
+  const otros = recientes.en_marcha.filter(t => t.id !== siguiendo), docs = recientes.documentos.filter(d => d.id !== job);
+  $('s-recientes').classList.toggle('oculto', !!job || !otros.length && !docs.length);
+  const dias = recientes.retencion_dias;
+  $('rec-nota').textContent = `Siguen en el NAS para que puedas volver a ellos o poner los nombres en la respuesta del LLM. Los ve cualquiera que entre con este usuario y se borran solos a los ${dias >= 2 ? `${Math.round(dias)} días` : `${Math.round(dias * 24)} h`}.`;
+  $('recientes').innerHTML = otros.map(t => `
+    <div class="reciente"><b>${esc(t.nombre)}</b><small>${esc(textoProgreso(t))}</small>
+      <span class="acc"><button class="btn" onclick="seguir('${t.id}')">Ver progreso</button></span></div>`).join('')
+    + docs.map(d => `
+    <div class="reciente"><b>${esc(d.nombre)}</b>
+      <small>${haceCuanto(d.creado)} · ${d.paginas} ${d.paginas === 1 ? 'página' : 'páginas'} · ${d.estado === 'listo' ? 'listo para copiar' : 'pendiente de revisar'} · se borra ${dentroDe(d.caduca)}</small>
+      <span class="acc"><button class="btn" onclick="abrirDocumento('${d.id}')" aria-label="Abrir ${esc(d.nombre)}">Abrir</button><button class="btn discreto" onclick="borrarDocumento('${d.id}')" aria-label="Borrar ${esc(d.nombre)}">Borrar</button></span></div>`).join('');
+}
+// Si hay algo analizándose (tuyo o desde otro dispositivo), la lista se pone al día sola
+setInterval(() => { if (!document.hidden && !job && recientes.en_marcha.length && !$('p-doc').classList.contains('oculto')) cargarRecientes(); }, 5000);
+async function borrarDocumento(id) {
+  const d = recientes.documentos.find(x => x.id === id);
+  if (!confirm(`¿Borrar «${d ? d.nombre : 'este documento'}» del NAS? No podrás volver a poner los nombres en las respuestas del LLM.`)) return;
+  msg('m-recientes');
+  try { await api(`/api/documentos/${id}`, { method: 'DELETE' }); }
+  catch (e) { if (e.estado !== 404) return msg('m-recientes', 'error', `<b>No se ha borrado.</b> ${esc(e.message)}`); }
+  await cargarAnteriores();
+}
+
+/* ---------- Análisis: va en el NAS, en segundo plano; aquí solo se mira cómo va ---------- */
+let siguiendo = null, subida = null, vuelta = 0;
+const direccion = id => history.replaceState(null, '', id ? `#doc-${id}` : location.pathname);
+function textoProgreso(t) {
+  if (t.estado === 'en_cola') return t.delante > 1 ? `En cola: hay ${t.delante} documentos delante` : 'En cola: hay otro documento delante';
+  const de = t.total > 1 ? ` (${Math.min(t.hecho + 1, t.total)} de ${t.total})` : '';
+  return { ocr: `Leyendo el escaneado con OCR${de}…`, datos: `Buscando datos personales${de && ` · página ${Math.min(t.hecho + 1, t.total)} de ${t.total}`}…`,
+    guardando: 'Terminando…' }[t.fase] || 'Preparando el documento…';
+}
+function pintaProgreso(titulo, hecho, total, nota) {
+  $('progreso').classList.remove('oculto'); if (subida) $('b-analizar').disabled = true;
+  if ($('pr-titulo').textContent !== titulo) $('pr-titulo').textContent = titulo;
+  // Sin total conocido, la barra va y viene; con una sola página no hay nada que contar
+  if (total > 1) { $('pr-barra').max = total; $('pr-barra').value = hecho; } else $('pr-barra').removeAttribute('value');
+  $('pr-nota').textContent = nota || '';
+}
+function quitaProgreso() {
+  siguiendo = null; subida = null; vuelta++;
+  $('progreso').classList.add('oculto'); $('b-cancelar').disabled = false; $('b-analizar').disabled = !$('archivo').files[0];
+}
+function sube(fd) {     // XMLHttpRequest, porque fetch no informa de cuánto se ha subido
+  return new Promise((ok, mal) => {
+    const x = subida = new XMLHttpRequest();
+    x.open('POST', '/api/documentos'); x.responseType = 'json';
+    x.upload.onprogress = ev => { if (ev.lengthComputable && ev.loaded < ev.total) pintaProgreso('Subiendo el documento…', ev.loaded, ev.total, 'No cierres la página hasta que termine de subir.'); };
+    x.onload = () => {
+      if (x.status === 401) { location.replace('/'); return mal(new Error('Sesión caducada: vuelve a entrar')); }
+      if (x.status >= 200 && x.status < 300) return ok(x.response);
+      const d = x.response && x.response.detail; mal(new Error(typeof d === 'string' ? d : `Error ${x.status}`));
+    };
+    x.onerror = () => mal(new Error('No se ha podido conectar con el NAS.')); x.onabort = () => mal(null);
+    x.send(fd); pintaProgreso('Subiendo el documento…', 0, 0);
+  });
+}
 async function analizar() {
   const f = $('archivo').files[0];
-  if (!f) return;
+  if (!f || subida) return;
+  if (siguiendo) quitaProgreso();        // el que estaba en marcha sigue en el NAS; este irá detrás
   const fd = new FormData();
   fd.append('archivo', f); fd.append('terminos', $('terminos').value); fd.append('idioma', $('idioma').value);
-  fd.append('conversacion', $('conv').value); fd.append('nombre_conversacion', '');
-  $('b-analizar').disabled = true; zona.classList.add('analizando'); msg('m-analizar');
-  $('e-analizar').textContent = /\.(jpe?g|png|tiff?)$/i.test(f.name) ? 'Leyendo la imagen con OCR…' : 'Leyendo el documento…';
-  const t = setTimeout(() => { $('e-analizar').textContent = 'Sigue trabajando: los escaneados tardan más…'; }, 12000);
-  try {
-    const d = await api('/api/analizar', { method: 'POST', body: fd });
-    job = d.id; conv = d.conversacion; entidades = d.entidades; textoDoc = d.texto || ''; anadidos = [];
-    pintarRevision(d); pintarPrevia(); vista('doc');
-    paso(2);
-  } catch (e) { msg('m-analizar', 'error', esc(e.message)); }
-  finally { clearTimeout(t); zona.classList.remove('analizando'); $('b-analizar').disabled = false; $('e-analizar').textContent = ''; }
+  fd.append('conversacion', $('conv').value);
+  cierraDocumento(); msg('m-analizar'); $('b-analizar').disabled = true;
+  try { const t = await sube(fd); subida = null; sueltaArchivo(); seguir(t.id); }
+  catch (e) { quitaProgreso(); msg('m-analizar', e ? 'error' : 'ok', e ? esc(e.message) : 'Cancelado.'); }
 }
+async function seguir(id) {
+  cierraDocumento(); siguiendo = id; const mia = ++vuelta; let sinRed = 0;
+  direccion(id); msg('m-analizar'); pintaRecientes(); pintaProgreso('Preparando el documento…', 0, 0);
+  $('progreso').scrollIntoView({ block: 'nearest' });
+  while (mia === vuelta) {
+    let t = null;
+    try { t = await api(`/api/tareas/${id}`); sinRed = 0; }
+    catch (e) {
+      if (mia !== vuelta) return;
+      if (e.estado === 404) { quitaProgreso(); direccion(null); cargarRecientes(); return msg('m-analizar', 'aviso', 'Ese análisis ya no está en el NAS: se interrumpió o se ha borrado. Vuelve a subir el documento.'); }
+      if (++sinRed > 2) pintaProgreso('Sin conexión con el NAS…', 0, 0, 'Sigo intentándolo. El análisis continúa en el NAS.');
+    }
+    if (mia !== vuelta) return;
+    if (t) {
+      if (t.estado === 'listo') { quitaProgreso(); return abrirDocumento(id); }
+      if (t.estado === 'error' || t.estado === 'cancelada') {
+        quitaProgreso(); direccion(null); cargarRecientes();
+        return msg('m-analizar', t.estado === 'error' ? 'error' : 'ok', t.estado === 'error' ? `<b>${esc(t.nombre)}</b>: ${esc(t.error)}` : 'Cancelado. El documento se ha borrado del NAS.');
+      }
+      pintaProgreso(textoProgreso(t), t.hecho, t.total, `${t.segundos} s · Puedes cerrar la página: seguirá en el NAS y lo tendrás en «Documentos recientes».`);
+    }
+    await new Promise(r => setTimeout(r, t && t.segundos > 20 ? 2000 : 1000));
+  }
+}
+async function cancelarAnalisis() {
+  if (subida) return subida.abort();
+  if (!siguiendo) return;
+  $('b-cancelar').disabled = true; $('pr-titulo').textContent = 'Cancelando…';
+  try { await api(`/api/tareas/${siguiendo}/cancelar`, { method: 'POST' }); }
+  catch (e) { $('b-cancelar').disabled = false; msg('m-analizar', 'error', `No se ha podido cancelar: ${esc(e.message)}`); }
+}
+/* Abre un documento ya analizado: recién hecho, desde «Documentos recientes» o al recargar la página */
+async function abrirDocumento(id) {
+  if (subida) return;
+  if (siguiendo) quitaProgreso();        // el otro análisis sigue en el NAS
+  msg('m-analizar'); msg('m-recientes');
+  let d;
+  try { d = await api(`/api/documentos/${id}`); }
+  catch (e) {
+    direccion(null); cierraDocumento(); cargarRecientes();
+    return msg('m-analizar', 'aviso', e.estado === 404 ? 'Ese documento ya no está en el NAS.' : esc(e.message));
+  }
+  cierraDocumento();
+  job = d.id; conv = d.conversacion; entidades = d.entidades; textoDoc = d.texto || ''; docAbierto = d;
+  anadidos = d.extra.map(x => { const [valor, tipo] = x.split(';'); return { valor: valor.trim(), tipo: (tipo || 'DATO').trim() || 'DATO' }; });
+  direccion(id); pintarRevision(d); pintarPrevia(); vista('doc');
+  if (d.resultado) { pintarResultado(d.resultado); paso(3); } else paso(2);
+}
+/* La revisión se guarda sola en el NAS mientras marcas */
+let tRevision = null;
+const eleccion = () => ({ seleccion: entidades.filter(e => e.marcado && !e.marcador).map(e => e.id),
+  extra: $('extra').value.split('\n').filter(s => s.trim()).concat(anadidos.map(a => `${a.valor};${a.tipo}`)) });
+function guardaRevision() {
+  clearTimeout(tRevision);
+  const id = job;
+  if (!id) return;
+  tRevision = setTimeout(() => {
+    if (id === job) api(`/api/documentos/${id}/revision`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(eleccion()) }).catch(() => {});
+  }, 700);
+}
+$('extra').addEventListener('input', guardaRevision);
 
 /* ---------- Paso 2: revisión ---------- */
 function pintarRevision(d) {
@@ -829,7 +998,7 @@ function grupoTodo(c) {
   const cajas = [...document.querySelectorAll(`.dato[data-cat="${c}"] input:not(:disabled)`)];
   const marcar = cajas.some(x => !x.checked);
   cajas.forEach(x => cambiar(+x.dataset.id, marcar, true));
-  pintarPrevia();
+  pintarPrevia(); guardaRevision();
 }
 /* ---------- Listas desde la revisión ---------- */
 const NOMBRE_LISTA = { terminos: '«Ocultar siempre»', permitidos: '«No ocultar nunca»' };
@@ -869,11 +1038,12 @@ function cambiar(id, valor, sinPintar) {
   e.marcado = valor;
   const caja = document.querySelector(`#grupos input[data-id="${id}"]`);
   if (caja) { caja.checked = valor; caja.closest('.dato').classList.toggle('apagado', !valor); }
-  if (!sinPintar) pintarPrevia();
+  if (!sinPintar) { pintarPrevia(); guardaRevision(); }
 }
 function vista(v) {
   $('vista-doc').classList.toggle('oculto', v !== 'doc'); $('vista-lista').classList.toggle('oculto', v !== 'lista');
   $('v-doc').classList.toggle('on', v === 'doc'); $('v-lista').classList.toggle('on', v === 'lista');
+  $('v-doc').setAttribute('aria-selected', v === 'doc'); $('v-lista').setAttribute('aria-selected', v === 'lista');
   if (v !== 'doc') cerrarSel();
 }
 
@@ -949,21 +1119,18 @@ function anadirSeleccion() {
   if (seleccion && !anadidos.some(a => a.valor.toLowerCase() === seleccion.toLowerCase()))
     anadidos.push({ valor: seleccion, tipo: $('sel-tipo').value });
   window.getSelection().removeAllRanges();
-  cerrarSel(); pintarPrevia();
+  cerrarSel(); pintarPrevia(); guardaRevision();
 }
-function quitarAnadido(k) { anadidos.splice(k, 1); pintarPrevia(); }
+function quitarAnadido(k) { anadidos.splice(k, 1); pintarPrevia(); guardaRevision(); }
 function cerrarSel() { seleccion = ''; $('barra-sel').classList.add('oculto'); document.body.classList.remove('con-barra'); }
 
 async function generar() {
-  const ids = entidades.filter(e => e.marcado && !e.marcador).map(e => e.id);
-  const extra = $('extra').value.split('\n').filter(s => s.trim()).concat(anadidos.map(a => `${a.valor};${a.tipo}`));
-  cerrarSel();
+  const { seleccion: ids, extra } = eleccion();
+  cerrarSel(); clearTimeout(tRevision); msg('m-revisar');
   $('b-generar').disabled = true; $('e-generar').textContent = 'Ocultando…';
   try {
     const d = await api(`/api/generar/${job}`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ seleccion: ids, extra, instruccion: $('instr').checked }) });
-    textoSalida = d.texto;
-    pintarDocumento(d);
     let guardados = 0;
     if ($('guardar-extra').checked) {
       for (const linea of extra) {
@@ -971,18 +1138,29 @@ async function generar() {
         try { if ((await guardaTermino('terminos', valor.trim(), (tipo || '').trim())).anadido) guardados++; } catch (_) {}
       }
     }
-    $('d-pdf').href = `/api/descargar/${job}/tachado.pdf`; $('d-txt').href = `/api/descargar/${job}/texto.txt`;
-    const problemas = [...d.avisos,
-      ...d.residuales_pdf.map(r => `Sigue visible en el PDF: «${r.valor}»`),
-      ...d.residuales_texto.map(r => `Sigue visible en el texto: «${r.valor}»`)];
-    msg('m-generar', problemas.length ? 'aviso' : 'ok', problemas.length
-      ? '<b>Revisa antes de enviar.</b><br>' + problemas.map(esc).join('<br>')
-      : `${d.mapa.length} datos ocultos y comprobado que no queda ninguno. Echa un vistazo antes de enviarlo.`
-      + (guardados ? `<br>${guardados} ${guardados === 1 ? 'término guardado' : 'términos guardados'} en «Ocultar siempre».` : ''));
-    $('restaurar').open = false; $('respuesta').value = ''; $('restaurado').classList.add('oculto'); $('a-restaurado').classList.add('oculto'); msg('m-rest');
+    pintarResultado(d, guardados);
     paso(3);
-  } catch (e) { msg('m-analizar', 'error', esc(e.message)); }
+  } catch (e) { $('s-resultado').classList.add('oculto'); msg('m-revisar', 'error', `<b>No se han podido ocultar los datos.</b> ${esc(e.message)}`); }
   finally { $('b-generar').disabled = false; $('e-generar').textContent = ''; }
+}
+const enumera = xs => xs.length > 1 ? xs.slice(0, -1).join(', ') + ' y ' + xs.at(-1) : String(xs[0]);
+function pintarResultado(d, guardados = 0) {
+  textoSalida = d.texto;
+  pintarDocumento(d);
+  $('d-pdf').href = `/api/descargar/${job}/tachado.pdf`; $('d-txt').href = `/api/descargar/${job}/texto.txt`;
+  const problemas = [...d.avisos,
+    ...d.residuales_pdf.map(r => `Sigue visible en el PDF: «${r.valor}»`),
+    ...d.residuales_texto.map(r => `Sigue visible en el texto: «${r.valor}»`)];
+  const n = d.mapa.length;
+  msg('m-generar', problemas.length || !n ? 'aviso' : 'ok', problemas.length
+    ? '<b>Revisa antes de enviar.</b><br>' + problemas.map(esc).join('<br>')
+    : (n ? `${n} ${n === 1 ? 'dato oculto' : 'datos ocultos'}: he comprobado que ninguno sigue a la vista. Échale un vistazo por si falta alguno.` : 'No se ha ocultado ningún dato: no había nada marcado.')
+    + (guardados ? `<br>${guardados} ${guardados === 1 ? 'término guardado' : 'términos guardados'} en «Ocultar siempre».` : ''));
+  const im = (docAbierto && docAbierto.imagenes) || [];
+  msg('m-imagenes', im.length || (docAbierto && docAbierto.ocr) ? 'aviso' : '', im.length
+    ? `<b>Mira las imágenes antes de enviar el PDF.</b> En ${im.length > 1 ? 'las páginas' : 'la página'} ${enumera(im)} hay imágenes (logotipos, firmas, sellos…) que no se analizan y pueden tener datos a la vista. El texto copiado no las incluye.`
+    : docAbierto && docAbierto.ocr ? '<b>Mira el PDF antes de enviarlo.</b> Es un escaneado: las firmas y lo escrito a mano no se detectan y siguen a la vista. El texto copiado no las incluye.' : '');
+  $('restaurar').open = false; $('respuesta').value = ''; $('restaurado').classList.add('oculto'); $('a-restaurado').classList.add('oculto'); msg('m-rest'); msg('m-terminar');
 }
 
 /* ---------- Paso 3: documento con barras de tinta ---------- */
@@ -1026,16 +1204,34 @@ async function restaurar() {
   } catch (e) { msg('m-rest', 'error', esc(e.message)); }
 }
 
-function reiniciar() {
-  job = null; conv = null; entidades = []; textoSalida = ''; textoDoc = ''; anadidos = []; cerrarSel();
-  $('archivo').value = ''; $('terminos').value = ''; $('extra').value = ''; $('guardar-extra').checked = false;
+/* Vacía la pantalla del documento abierto. En el NAS no se toca nada. */
+function cierraDocumento() {
+  clearTimeout(tRevision);
+  job = null; conv = null; entidades = []; textoSalida = ''; textoDoc = ''; anadidos = []; docAbierto = null; cerrarSel();
+  $('extra').value = ''; $('guardar-extra').checked = false; msg('m-revisar'); msg('m-terminar'); msg('m-imagenes');
+  paso(1);
+}
+function sueltaArchivo() {
+  $('archivo').value = ''; $('b-analizar').disabled = true;
   $('zona-titulo').textContent = 'Suelta aquí un PDF o una foto';
   $('zona-sub').textContent = 'o púlsalo para elegirlo · PDF, JPG, PNG o TIFF, hasta 50 MB';
-  $('b-analizar').disabled = true; msg('m-analizar');
-  paso(1); window.scrollTo({ top: 0 }); cargarAnteriores();
+}
+function reiniciar() {
+  if (siguiendo) quitaProgreso();
+  cierraDocumento(); direccion(null);
+  sueltaArchivo(); $('terminos').value = ''; msg('m-analizar');
+  window.scrollTo({ top: 0 }); cargarAnteriores();
 }
 async function terminar() {
-  if (conv) { try { await api(`/api/conversaciones/${conv}`, { method: 'DELETE' }); } catch (_) {} }
+  if (!conv) return reiniciar();
+  const iguales = recientes.documentos.filter(d => d.conversacion === conv && d.id !== job);
+  if (iguales.length && !confirm(`Se borrarán también ${iguales.length === 1 ? 'el documento que comparte' : `los ${iguales.length} documentos que comparten`} marcadores con este: ${iguales.map(d => `«${d.nombre}»`).join(', ')}. ¿Seguir?`)) return;
+  $('b-terminar').disabled = true; msg('m-terminar');
+  try { await api(`/api/conversaciones/${conv}`, { method: 'DELETE' }); }
+  catch (e) {
+    // 404: ya no estaba. Cualquier otra cosa: NO se ha borrado, y hay que decirlo
+    if (e.estado !== 404) return msg('m-terminar', 'error', `<b>No se ha borrado del NAS.</b> ${esc(e.message)} Vuelve a intentarlo.`);
+  } finally { $('b-terminar').disabled = false; }
   reiniciar();
   msg('m-analizar', 'ok', 'Borrado del NAS: el documento, el resultado y la tabla de marcadores.');
 }
@@ -1852,20 +2048,57 @@ async function borrarCopia(ref) {
 }
 
 /* ---------- Listas ---------- */
+const TXT_LISTAS = { terminos: 'l-terminos', permitidos: 'l-permitidos' };
+let listasBase = null, listasOcupadas = false;     // lo que había en el NAS al abrirlas
+const listasEscritas = () => ({ terminos: $('l-terminos').value, permitidos: $('l-permitidos').value });
+const listasSucias = () => !!listasBase && Object.entries(listasEscritas()).some(([k, v]) => v !== listasBase[k]);
+function pintaListas() {
+  const s = listasSucias();
+  $('e-listas').textContent = listasOcupadas ? 'Guardando…' : s ? 'Tienes cambios sin guardar.' : '';
+  $('punto-listas').classList.toggle('oculto', !s); $('b-listas').disabled = listasOcupadas || !listasBase;
+}
+Object.values(TXT_LISTAS).forEach(id => $(id).addEventListener('input', () => { msg('m-list'); pintaListas(); }));
+addEventListener('beforeunload', ev => { if (listasSucias() || subida) { ev.preventDefault(); ev.returnValue = ''; } });
+function ponListas(d) {
+  // El navegador unifica los saltos de línea al escribir en el cuadro: se compara con lo que se ve
+  for (const [k, id] of Object.entries(TXT_LISTAS)) $(id).value = d[k];
+  listasBase = { ...listasEscritas(), version: d.version }; pintaListas();
+}
 async function cargarListas() {
-  try { const d = await api('/api/listas'); $('l-terminos').value = d.terminos; $('l-permitidos').value = d.permitidos; msg('m-list'); }
-  catch (e) { msg('m-list', 'error', esc(e.message)); }
+  if (listasSucias()) return pintaListas();       // hay cambios tuyos sin guardar: no se pisan
+  try { ponListas(await api('/api/listas')); msg('m-list'); }
+  catch (e) { msg('m-list', 'error', `No se han podido cargar: ${esc(e.message)}`); }
+}
+/* Si las listas han cambiado en el NAS (desde la revisión o en otro dispositivo), se juntan los dos cambios */
+function juntaLista(base, mia, suya) {
+  const lin = t => t.replace(/\n+$/, '').split('\n'), b = lin(base), m = lin(mia), s = lin(suya);
+  const quitadas = new Set(b.filter(x => x.trim() && !m.includes(x))), nuevas = m.filter(x => x.trim() && !b.includes(x) && !s.includes(x));
+  return s.filter(x => !quitadas.has(x)).concat(nuevas).join('\n') + '\n';
 }
 async function guardarListas() {
+  if (!listasBase || listasOcupadas) return;
+  const guarda = (l, version) => api('/api/listas', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...l, version }) });
+  listasOcupadas = true; pintaListas(); msg('m-list');
+  let nota = '';
   try {
-    await api('/api/listas', { method: 'PUT', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ terminos: $('l-terminos').value, permitidos: $('l-permitidos').value }) });
-    msg('m-list', 'ok', 'Listas guardadas. Se aplican desde el próximo documento.');
-  } catch (e) { msg('m-list', 'error', esc(e.message)); }
+    let mias = listasEscritas(), r;
+    try { r = await guarda(mias, listasBase.version); }
+    catch (e) {
+      if (e.estado !== 409) throw e;
+      const suyas = await api('/api/listas');
+      mias = { terminos: juntaLista(listasBase.terminos, mias.terminos, suyas.terminos), permitidos: juntaLista(listasBase.permitidos, mias.permitidos, suyas.permitidos) };
+      r = await guarda(mias, suyas.version);
+      nota = ' Habían cambiado desde otro sitio: he juntado los dos cambios, compruébalos.';
+    }
+    ponListas({ ...mias, version: r.version });
+    msg('m-list', nota ? 'aviso' : 'ok', 'Listas guardadas. Se aplican desde el próximo documento.' + nota);
+  } catch (e) { msg('m-list', 'error', `<b>No se han guardado.</b> ${esc(e.message)}`); }
+  finally { listasOcupadas = false; pintaListas(); }
 }
 
 cargarAnteriores();
 cargarRegistro();
+{ const m = /^#doc-([0-9a-f]{32})$/.exec(location.hash); if (m) seguir(m[1]); }     // recargar no pierde el documento
 fetch('/salud').then(r => r.json()).then(d => { if (d.version) $('version').textContent = d.version; }).catch(() => {});
 </script>
 </body>

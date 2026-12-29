@@ -241,8 +241,10 @@ class Detector:
         lang = self._idioma.detect_language_of(texto)
         return _LINGUA.get(lang.name, defecto) if lang is not None else defecto
 
-    def analiza(self, paginas: list[str], terminos_extra: list[str], idioma: str = "auto") -> tuple[list[dict], list[str]]:
-        """Devuelve (entidades, idioma usado en cada página)."""
+    def analiza(self, paginas: list[str], terminos_extra: list[str], idioma: str = "auto",
+                avance=None) -> tuple[list[dict], list[str]]:
+        """Devuelve (entidades, idioma usado en cada página). `avance(página, total)` se llama antes de
+        cada página; si lanza una excepción, el análisis se corta ahí."""
         texto_total = "\n\n".join(paginas)
         permitidos = {normaliza(v) for v, _ in _lee_lista(self._dir_config / "permitidos.txt")}
         agrupado: dict[str, dict] = {}
@@ -271,7 +273,9 @@ class Detector:
 
         idiomas: list[str] = []
         with self._lock:
-            for texto in paginas:
+            for n, texto in enumerate(paginas):
+                if avance:
+                    avance(n, len(paginas))
                 if not texto.strip():
                     continue
                 lang = idioma if idioma in IDIOMAS else self.idioma_de(texto)

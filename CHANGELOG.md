@@ -1,5 +1,29 @@
 # Versiones
 
+## v1.11.0 — 29/12/2026
+
+Documentos recientes, análisis en segundo plano y más seguridad en lo que se borra y lo que se copia.
+
+**Nuevo**
+- **Documentos recientes**: lista de lo que sigue en el NAS, para reabrirlo, volver a poner los nombres en la respuesta del LLM o borrarlo. Antes, al recargar o cerrar la página se perdía. La revisión se guarda sola mientras marcas.
+- **Progreso real** al analizar (por página) y **Cancelar**. El análisis sigue en el NAS aunque cierres la página, y si hay dos documentos, se hacen por turno.
+- **Aviso de imágenes**: dice en qué páginas de un PDF hay firmas, sellos o logotipos que no se analizan y pueden quedar a la vista.
+- **Las listas pasan al volumen del registro** (`anonimizador_registro`), para que la copia de seguridad las incluya sin hacer nada a mano. Se copian solas al arrancar.
+
+**Corregido**
+- «Borrado del NAS» se mostraba aunque el borrado hubiera fallado. Ahora solo si se ha borrado de verdad.
+- Los documentos caducados solo se borraban al abrir la web. Ahora, al arrancar y cada hora. También se borra lo que quede de un análisis interrumpido.
+- Las listas perdían lo escrito sin guardar al cambiar de pestaña. Y si dos personas las cambian a la vez, se juntan los cambios.
+- Si fallaba «Ocultar datos», el error salía fuera de la pantalla.
+- Un dato ya ocultado seguía tapado aunque lo desmarcaras y repitieras.
+
+**Seguridad y mantenimiento**
+- Cabeceras de protección: la página solo puede hablar con el propio NAS, y nada se queda en la caché del navegador.
+- Tras 10 intentos fallidos, el bloqueo es efectivo (antes la contraseña correcta seguía entrando).
+- GitHub revisa cada lunes los avisos de seguridad de las librerías, y prueba la app en un móvil simulado antes de publicar cada versión.
+- Actualizados GLiNER 0.2.31, Transformers 5.25.0, filelock 4.3.0 y setuptools 84.1.0.
+- API: `POST /api/documentos` (en segundo plano), `GET /api/tareas/<id>`, `GET`/`DELETE /api/documentos/<id>`; `PUT /api/listas` admite `version`.
+
 ## v1.10.0 — 28/12/2026
 
 **Copia DNI** admite ahora **pasaportes**.

@@ -100,3 +100,15 @@ def residuales(texto: str, mapa: list[dict]) -> list[dict]:
         if n:
             out.append({"marcador": e["marcador"], "valor": e["valor"], "apariciones": n})
     return out
+
+
+def aplicables(mapa: list[dict], job: str, items: list[dict]) -> list[dict]:
+    """Entradas del mapa de la conversación que se ocultan en el documento `job`.
+
+    Lo que llegó de otro documento de la conversación se oculta siempre. Lo que introdujo este mismo
+    documento, solo si sigue elegido: así se puede volver a la revisión, dejar algo visible y repetir.
+    (Su marcador no se borra: puede que ya esté en una respuesta del LLM que haya que restaurar.)
+    """
+    elegidos = {normaliza(i["valor"]) for i in items}
+    return [e for e in mapa if e["apariciones"] > 0
+            and (e.get("doc") != job or normaliza(e["valor"]) in elegidos)]

@@ -4,11 +4,14 @@ Ejecutar:  python3 -m pytest tests   (o)   python3 tests/test_basico.py
 """
 import re
 import sys
+import tempfile
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app import encuadre, jpeg, marca, registro, reglas, seudo  # noqa: E402
+from app import almacen, encuadre, freno, jpeg, marca, registro, reglas, seudo, tareas  # noqa: E402
+from scripts import revisa_librerias  # noqa: E402
 
 
 def _busca(entidad, texto):
@@ -508,6 +511,174 @@ def test_registro_carpeta_e_importacion():
             raise AssertionError(f"giros aceptados: {malo}")
         except marca.ErrorMarca:
             pass
+
+
+def _documento_de_prueba(alm, n, conv, dias=0.0, info=True):
+    import json
+    import os
+
+    job = f"{n:032x}"
+    d = alm.nuevo(job)
+    (d / "trabajo.pdf").write_text("x")
+    if info:
+        (d / "info.json").write_text(json.dumps({"id": job, "nombre": f"doc{n}.pdf", "creado": 1000 + n, "paginas": 1,
+                                                 "conversacion": conv}))
+    t = time.time() - dias * 86400
+    os.utime(d, (t, t))
+    return job
+
+
+def test_almacen_caduca_sin_que_nadie_entre():
+    with tempfile.TemporaryDirectory() as tmp:
+        alm = almacen.Almacen(Path(tmp), retencion_dias=30)
+        c1, c2 = "a" * 32, "b" * 32
+        viejo, medio = _documento_de_prueba(alm, 1, c1, dias=31), _documento_de_prueba(alm, 2, c2, dias=40)
+        nuevo, activo = _documento_de_prueba(alm, 3, c2, dias=29), _documento_de_prueba(alm, 4, c1, dias=50, info=False)
+        alm.guarda_conv({"id": c1, "nombre": "", "mapa": [], "documentos": [{"id": viejo, "nombre": "doc1.pdf"}]})
+        alm.guarda_conv({"id": c2, "nombre": "", "mapa": [], "documentos": [{"id": medio, "nombre": ""}, {"id": nuevo, "nombre": ""}]})
+        import os
+        for c in (c1, c2):
+            os.utime(alm.conversaciones / f"{c}.json", (1, 1))
+        assert alm.limpia({activo}) == 2
+        assert [d["id"] for d in alm.documentos()] == [nuevo]
+        assert (alm.trabajos / activo).is_dir()                       # el que se está analizando no se toca
+        assert not (alm.conversaciones / f"{c1}.json").exists()       # sin documentos: fuera su tabla
+        assert alm.lee_conv(c2)["documentos"]                         # le queda uno: la tabla sigue haciendo falta
+        assert alm.limpia_interrumpidos() == 1 and not (alm.trabajos / activo).exists()
+
+
+def test_almacen_borra_de_verdad_o_lo_dice():
+    with tempfile.TemporaryDirectory() as tmp:
+        alm = almacen.Almacen(Path(tmp), retencion_dias=30)
+        c = "c" * 32
+        uno, dos = _documento_de_prueba(alm, 1, c), _documento_de_prueba(alm, 2, c)
+        alm.guarda_conv({"id": c, "nombre": "", "mapa": [], "documentos": [{"id": uno, "nombre": ""}, {"id": dos, "nombre": ""}]})
+        original = almacen.shutil.rmtree
+        try:
+            def falla(*_a, **_k):
+                raise PermissionError(13, "Permission denied")
+            almacen.shutil.rmtree = falla
+            for borra, que in ((alm.borra_documento, uno), (alm.borra_conversacion, c)):
+                try:
+                    borra(que)
+                    raise AssertionError("no ha avisado de que no se ha borrado")
+                except almacen.ErrorBorrado:
+                    pass
+        finally:
+            almacen.shutil.rmtree = original
+        assert len(alm.documentos()) == 2 and alm.lee_conv(c)
+        alm.borra_documento(uno)
+        assert [d["id"] for d in alm.lee_conv(c)["documentos"]] == [dos]
+        alm.borra_documento(dos)
+        assert not list(alm.conversaciones.iterdir()) and not list(alm.trabajos.iterdir())
+        for malo, error in (("../../etc", almacen.IdNoValido), ("d" * 32, almacen.NoEncontrado)):
+            for f in (alm.dir, alm.lee_conv):
+                try:
+                    f(malo)
+                    raise AssertionError(malo)
+                except error:
+                    pass
+
+
+def test_listas_pasan_al_volumen_con_copia():
+    import os
+    with tempfile.TemporaryDirectory() as tmp:
+        vieja, nueva, n = Path(tmp) / "data/listas", Path(tmp) / "registro/listas", ("terminos", "permitidos")
+        assert almacen.trae_listas(nueva, vieja, n) == [] and nueva.is_dir()        # instalación nueva
+        vieja.mkdir(parents=True)
+        (vieja / "terminos.txt").write_text("Ana;PERSONA\n")
+        assert almacen.trae_listas(nueva, vieja, n) == ["terminos"] and (vieja / "terminos.txt").exists()
+        (nueva / "terminos.txt").write_text("Ana;PERSONA\nEva;PERSONA\n")
+        assert almacen.trae_listas(nueva, vieja, n) == []                           # no pisa lo editado después
+        t = time.time() + 60
+        (vieja / "terminos.txt").write_text("Editada al volver a la v1.10\n")
+        os.utime(vieja / "terminos.txt", (t, t))
+        assert almacen.trae_listas(nueva, vieja, n) == ["terminos"] and "v1.10" in (nueva / "terminos.txt").read_text()
+        assert almacen.trae_listas(vieja, vieja, n) == []
+
+
+def test_freno_de_acceso():
+    f, bien, mal = freno.Freno(maximo=3, ventana_s=900), lambda: True, lambda: False
+    assert not f.intenta("a", mal, 0) and not f.intenta("a", mal, 10) and f.intenta("a", bien, 20)
+    assert not f.intenta("a", mal, 30)
+    try:
+        f.intenta("a", bien, 40)           # bloqueado: ni la contraseña correcta entra
+        raise AssertionError("no bloquea")
+    except freno.Bloqueado as e:
+        assert e.segundos == 860 and "15 min" in str(e)
+    assert f.intenta("b", bien, 40)        # las demás direcciones, sí
+    assert f.intenta("a", bien, 901)       # y al pasar el plazo, también
+
+
+def test_tareas_progreso_cola_y_cancelar():
+    import threading
+    cola, paso, fin, hechas = tareas.Cola((ValueError,)), threading.Event(), threading.Event(), []
+
+    def larga(t):
+        try:
+            t.avanza("datos", 1, 3)
+            paso.set()
+            while True:
+                t.comprueba()
+                time.sleep(0.005)
+        finally:
+            hechas.append(t.id)            # aquí es donde la app borra el archivo subido
+
+    def espera(id_, estado):
+        for _ in range(600):
+            if cola.estado(id_)["estado"] == estado:
+                return
+            time.sleep(0.005)
+        raise AssertionError((id_, cola.estado(id_)))
+
+    def previsto(_t):
+        raise ValueError("El PDF está cifrado.")
+
+    cola.lanza(tareas.Tarea("1", "uno.pdf", larga))
+    paso.wait(3)
+    cola.lanza(tareas.Tarea("2", "dos.pdf", larga))
+    cola.lanza(tareas.Tarea("3", "tres.pdf", previsto))
+    cola.lanza(tareas.Tarea("4", "cuatro.pdf", lambda _t: fin.set()))
+    e = cola.estado("1")
+    assert (e["estado"], e["fase"], e["hecho"], e["total"]) == ("en_curso", "datos", 1, 3)
+    assert cola.estado("4")["delante"] == 3 and [t["id"] for t in cola.pendientes()] == ["1", "2", "3", "4"]
+    assert cola.cancela("2") and cola.estado("2")["estado"] == "cancelada" and cola.activas() == {"1", "3", "4"}
+    assert cola.cancela("1") and not cola.cancela("9")
+    espera("1", "cancelada")
+    espera("4", "listo")
+    assert fin.is_set() and hechas == ["1", "2"]
+    assert cola.estado("3")["estado"] == "error" and cola.estado("3")["error"] == "El PDF está cifrado."
+    assert not cola.cancela("4") and cola.activas() == set() and cola.estado("9") is None
+
+
+def test_desmarcar_un_dato_ya_oculto():
+    texto = "Ana López llamó a Luis Gil. Consta Eva Ruiz."
+    items = [{"valor": "Ana López", "tipo": "PERSON"}, {"valor": "Luis Gil", "tipo": "PERSON"}]
+    previo = [{"marcador": "PERSONA_1", "valor": "Eva Ruiz", "tipo": "PERSON", "doc": "otro"}]
+
+    def genera(items, previo):
+        mapa = [{"doc": "este", **e} for e in seudo.construye_mapa(texto, items, previo=previo)]
+        return mapa, seudo.aplica(texto, seudo.aplicables(mapa, "este", items))
+
+    mapa, salida = genera(items, previo)
+    assert salida == "[PERSONA_2] llamó a [PERSONA_3]. Consta [PERSONA_1]."
+    mapa, salida = genera(items[1:], mapa)
+    assert salida == "Ana López llamó a [PERSONA_3]. Consta [PERSONA_1]."      # la visible, visible; la del otro, no
+    assert seudo.restaura("[PERSONA_2]", mapa)[0] == "Ana López"                # lo ya enviado se puede restaurar
+    assert genera(items, mapa)[1].startswith("[PERSONA_2] llamó")               # y al volver a marcar, el mismo marcador
+
+
+def test_revision_de_librerias():
+    datos = {"dependencies": [
+        {"name": "a", "version": "1.0", "vulns": [{"id": "X-1", "aliases": ["CVE-1"], "fix_versions": ["1.9", "1.10"]}]},
+        {"name": "b", "version": "2", "vulns": [{"id": "X-2", "aliases": [], "fix_versions": []}]},
+        {"name": "c", "version": "3", "vulns": [{"id": "X-3", "aliases": ["CVE-3"], "fix_versions": ["4"]}]},
+        {"name": "d", "version": "4", "vulns": []}]}
+    ignora = revisa_librerias.aceptados("# nota\nCVE-3   # revisado\n\n")
+    con, sin = revisa_librerias.resume(datos, ignora)
+    assert [(d["nombre"], d["arreglo"]) for d in con] == [("a", "1.10")] and [d["nombre"] for d in sin] == ["b"]
+    assert "| a | 1.0 | 1.10 |" in revisa_librerias.informe(con, sin)
+    assert "Sin avisos" in revisa_librerias.informe([], [])
 
 
 if __name__ == "__main__":

@@ -68,6 +68,41 @@ def pdf_digital():
     c.save()
 
 
+def pdf_con_firma():
+    """PDF digital de dos páginas; la segunda lleva una firma y un sello como imagen, que no se pueden leer."""
+    firma = Image.new("RGB", (600, 240), (255, 255, 255))
+    d = ImageDraw.Draw(firma)
+    d.line([(30, 160), (120, 60), (200, 190), (300, 80), (420, 170), (560, 90)], fill=(20, 20, 120), width=8)
+    d.text((60, 195), "Laura Martínez Soto", font=ImageFont.truetype(FUENTE, 32), fill=(20, 20, 120))
+    firma.save(DIR / "_firma.png")
+    c = canvas.Canvas(str(DIR / "contrato_con_firma.pdf"), pagesize=A4)
+    for n, lineas in enumerate((PAGINAS["es"], PAGINAS["en"])):
+        y = 780
+        for linea in lineas:
+            c.setFont("DejaVu", 12)
+            c.drawString(60, y, linea)
+            y -= 22
+        if n:
+            c.drawImage(str(DIR / "_firma.png"), 60, 400, 180, 72)
+        c.showPage()
+    c.save()
+    (DIR / "_firma.png").unlink()
+
+
+def pdf_escaneado():
+    """Escaneado de cuatro páginas (solo imágenes): para ver el progreso del OCR y cancelarlo."""
+    hojas = []
+    f = ImageFont.truetype(FUENTE, 34)
+    for lineas in PAGINAS.values():
+        img = Image.new("L", (1654, 2339), 255)
+        d = ImageDraw.Draw(img)
+        for i in range(3):
+            for k, linea in enumerate(lineas):
+                d.text((130, 150 + (i * 14 + k) * 50), linea, font=f, fill=0)
+        hojas.append(img)
+    hojas[0].save(DIR / "escaneado_4_paginas.pdf", save_all=True, append_images=hojas[1:], resolution=200)
+
+
 def escaneado():
     w, h = 2480, 3508  # A4 a 300 ppp
     img = Image.new("L", (w, h), 255)
@@ -183,6 +218,8 @@ def pasaporte():
 if __name__ == "__main__":
     pdf_digital()
     escaneado()
+    pdf_con_firma()
+    pdf_escaneado()
     foto_movil()
     documento_identidad()
     foto_documento()

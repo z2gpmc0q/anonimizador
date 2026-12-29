@@ -1,6 +1,11 @@
 """OCR, extracción de texto y tachado de PDF (todo local)."""
+import os
 import shutil
+import signal
 import subprocess
+import tempfile
+import time
+from collections.abc import Callable
 from pathlib import Path
 
 import fitz  # PyMuPDF
@@ -12,6 +17,7 @@ EXT_IMAGEN = {".jpg", ".jpeg", ".png", ".tif", ".tiff"}
 EXT_ADMITIDAS = EXT_IMAGEN | {".pdf"}
 MIN_CHARS_PAGINA = 20
 OCR_TIMEOUT_S = 900
+IMAGEN_MIN = 0.003        # menos del 0,3 % de la página es un icono, no una firma ni un sello
 REDACT_IMG = getattr(fitz, "PDF_REDACT_IMAGE_PIXELS", 2)
 
 
@@ -26,7 +32,33 @@ def _paginas_sin_texto(pdf: Path) -> int:
         return sum(1 for p in doc if len(p.get_text("text").strip()) < MIN_CHARS_PAGINA)
 
 
-def _ocr(entrada: Path, salida: Path, es_imagen: bool) -> None:
+def paginas_con_imagenes(pdf: Path) -> list[int]:
+    """Páginas con texto propio que además llevan imágenes: esas páginas no pasan por OCR, así que una
+    firma escaneada, un sello o un logotipo con nombre no se analizan ni se tachan."""
+    salida = []
+    with fitz.open(pdf) as doc:
+        for n, p in enumerate(doc, 1):
+            if len(p.get_text("text").strip()) < MIN_CHARS_PAGINA:
+                continue
+            total = abs(p.rect.width * p.rect.height) or 1
+            for i in p.get_image_info():
+                caja = fitz.Rect(i["bbox"]) & p.rect
+                if not caja.is_empty and caja.width * caja.height / total >= IMAGEN_MIN:
+                    salida.append(n)
+                    break
+    return salida
+
+
+def _mata(p: subprocess.Popen) -> None:
+    try:
+        os.killpg(p.pid, signal.SIGKILL)       # también los Tesseract que haya lanzado
+    except ProcessLookupError:
+        pass
+    p.wait()
+
+
+def _ocr(entrada: Path, salida: Path, es_imagen: bool, total: int = 1,
+         avance: Callable[[int, int], None] | None = None) -> None:
     cmd = [
         "ocrmypdf", "-l", "spa+cat+eng", "--skip-text", "--rotate-pages", "--deskew",
         "--output-type", "pdf", "--optimize", "0", "--jobs", "2", "--quiet",
@@ -37,11 +69,32 @@ def _ocr(entrada: Path, salida: Path, es_imagen: bool) -> None:
     if es_imagen:
         cmd += ["--image-dpi", "300"]
     cmd += [str(entrada), str(salida)]
-    r = subprocess.run(cmd, capture_output=True, text=True, timeout=OCR_TIMEOUT_S)
-    if r.returncode == 8:
+    # Carpeta temporal propia: ocrmypdf deja en ella un archivo por página leída, y contándolos se sabe
+    # por dónde va. Si algún día cambian de nombre, solo se pierde el detalle, no el OCR.
+    with tempfile.TemporaryDirectory(prefix="ocr_") as tmp, open(Path(tmp) / "errores.txt", "w+", encoding="utf-8") as err:
+        p = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=err, env={**os.environ, "TMPDIR": tmp},
+                             start_new_session=True)
+        fin = time.monotonic() + OCR_TIMEOUT_S
+        try:
+            while p.poll() is None:
+                if time.monotonic() > fin:
+                    raise ErrorDocumento(f"El OCR ha pasado de {OCR_TIMEOUT_S // 60} minutos. Prueba con menos páginas.")
+                if avance:
+                    leidas = {f.name[:6] for f in Path(tmp).glob("ocrmypdf.io.*/[0-9]*_ocr_*") if f.stat().st_size}
+                    avance(min(len(leidas), total), total)
+                try:
+                    p.wait(0.5)
+                except subprocess.TimeoutExpired:
+                    pass
+        except BaseException:
+            _mata(p)
+            raise
+        err.seek(0)
+        detalle = err.read().strip()[-400:]
+    if p.returncode == 8:
         raise ErrorDocumento("El PDF está cifrado.")
-    if r.returncode != 0:
-        raise ErrorDocumento(f"Fallo de OCR (código {r.returncode}): {r.stderr.strip()[-400:]}")
+    if p.returncode != 0:
+        raise ErrorDocumento(f"Fallo de OCR (código {p.returncode}): {detalle}")
 
 
 def _aplana(pdf: Path) -> None:
@@ -53,19 +106,21 @@ def _aplana(pdf: Path) -> None:
     pdf.with_suffix(".tmp.pdf").replace(pdf)
 
 
-def prepara(original: Path, trabajo: Path) -> bool:
-    """Deja en `trabajo` un PDF con capa de texto. Devuelve True si se hizo OCR."""
+def prepara(original: Path, trabajo: Path, avance: Callable[[int, int], None] | None = None) -> bool:
+    """Deja en `trabajo` un PDF con capa de texto. Devuelve True si se hizo OCR.
+    `avance(leídas, total)` se llama cada medio segundo mientras dura; si lanza, el OCR se corta."""
     ext = original.suffix.lower()
     if ext not in EXT_ADMITIDAS:
         raise ErrorDocumento(f"Formato no admitido: {ext}")
     if ext in EXT_IMAGEN:
-        _ocr(original, trabajo, es_imagen=True)
+        _ocr(original, trabajo, es_imagen=True, avance=avance)
         return True
-    if _paginas_sin_texto(original) == 0:
+    sin_texto = _paginas_sin_texto(original)
+    if sin_texto == 0:
         shutil.copyfile(original, trabajo)
         _aplana(trabajo)
         return False
-    _ocr(original, trabajo, es_imagen=False)
+    _ocr(original, trabajo, es_imagen=False, total=sin_texto, avance=avance)
     _aplana(trabajo)
     return True
 

@@ -1,0 +1,41 @@
+# Cada lunes comprueba si alguna librería de la app tiene un aviso de seguridad con arreglo disponible.
+# Si lo hay, abre una incidencia (GitHub avisa por correo); si ya está resuelto, la cierra.
+name: Revisar librerías
+
+on:
+  schedule:
+    - cron: "43 5 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths: [constraints.txt, Dockerfile, "scripts/**", .github/workflows/librerias.yml]
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  revisar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - name: Buscar avisos
+        id: avisos
+        run: |
+          pip install -q pip-audit
+          estado=0; python3 scripts/revisa_librerias.py informe.md || estado=$?
+          [ -s informe.md ] || exit 1       # no ha podido comprobarlo: que se vea como fallo, no como «todo bien»
+          cat informe.md >> "$GITHUB_STEP_SUMMARY"
+          echo "pendientes=$estado" >> "$GITHUB_OUTPUT"
+      - name: Abrir, actualizar o cerrar la incidencia
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TITULO: Librerías con avisos de seguridad
+        run: |
+          n=$(gh issue list --state open --search "in:title \"$TITULO\"" --json number --jq '.[0].number // empty')
+          if [ "${{ steps.avisos.outputs.pendientes }}" != "0" ]; then
+            if [ -n "$n" ]; then gh issue edit "$n" --body-file informe.md; else gh issue create --title "$TITULO" --body-file informe.md; fi
+          elif [ -n "$n" ]; then
+            gh issue close "$n" --comment "Resuelto: ya no hay avisos pendientes."
+          fi
